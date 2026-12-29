@@ -44,18 +44,19 @@
 </div>
 <h1>Control de prioridades de TI<span id="hoy"></span></h1>
 <p class="intro">Registre cada solicitud o incidencia y el sistema sugerirá su nivel de prioridad.</p>
-<section class="admin-panel" id="adminPanel" hidden>
-  <h2>Administrar usuarios</h2>
-  <form id="newUserForm">
-    <label for="newUserEmail">Correo del nuevo usuario</label>
-    <input id="newUserEmail" type="email" autocomplete="off" maxlength="254" required>
-    <label for="newUserPassword">Contraseña temporal (mínimo 12 caracteres)</label>
-    <input id="newUserPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
-    <button class="principal" type="submit">Crear cuenta</button>
-    <p id="adminAviso" class="aviso" aria-live="polite"></p>
-  </form>
-  <ul id="usuarios"></ul>
-</section>
+<nav class="app-nav" aria-label="Secciones de la aplicación">
+  <button class="nav-item" id="tabTareas" type="button" aria-current="page">
+    <span class="nav-icon" aria-hidden="true">01</span>
+    <span class="nav-copy"><strong>Prioridades</strong><small>Solicitudes y seguimiento</small></span>
+    <span class="nav-arrow" aria-hidden="true">↗</span>
+  </button>
+  <button class="nav-item" id="tabUsuarios" type="button" aria-current="false" hidden>
+    <span class="nav-icon nav-icon-users" aria-hidden="true">02</span>
+    <span class="nav-copy"><strong>Usuarios</strong><small>Directorio y permisos</small></span>
+    <span class="nav-arrow" aria-hidden="true">↗</span>
+  </button>
+</nav>
+<section class="vista-tareas" id="vistaTareas" aria-label="Prioridades">
 <aside class="poste">
   <div class="caja" role="group" aria-label="Filtrar por prioridad">
     <button class="luz" data-n="rojo" aria-pressed="false"><b>0</b><span>Inmediata</span></button>
@@ -65,7 +66,7 @@
   <div class="pie"></div>
   <p class="ayuda">Seleccione un nivel para filtrar. Selecciónelo de nuevo para ver todo.</p>
 </aside>
-<section>
+<section class="contenido-tareas">
 
 <form id="forma">
   <label for="nueva">Nueva solicitud o incidencia</label>
@@ -80,6 +81,71 @@
 <ul id="lista"></ul>
 <p class="ayuda" id="nota" style="text-align:left">Los registros se guardan en la base de datos PostgreSQL.</p>
 </section>
+</section>
+<section class="vista-usuarios" id="vistaUsuarios" aria-labelledby="usuariosTitulo" hidden>
+  <div class="usuarios-encabezado">
+    <div>
+      <p class="sobrelinea">ADMINISTRACIÓN</p>
+      <h2 id="usuariosTitulo">Directorio de usuarios</h2>
+      <p class="usuarios-descripcion">Cuentas, accesos y permisos de tu equipo en un solo lugar.</p>
+    </div>
+    <button class="principal boton-nuevo" id="nuevoUsuario" type="button">
+      <span aria-hidden="true">＋</span> Crear usuario
+    </button>
+  </div>
+  <div class="usuarios-herramientas">
+    <label class="sr-only" for="buscarUsuario">Buscar por correo</label>
+    <input id="buscarUsuario" type="search" placeholder="Buscar usuario por correo">
+    <label class="sr-only" for="filtrarRol">Filtrar por rol</label>
+    <select id="filtrarRol">
+      <option value="">Todos los roles</option>
+      <option value="admin">Administradores</option>
+      <option value="usuario">Usuarios</option>
+    </select>
+    <p id="usuariosResumen" aria-live="polite"></p>
+  </div>
+  <p id="usuariosAviso" class="aviso" aria-live="polite"></p>
+  <div class="tabla-contenedor" id="usuariosTablaContenedor">
+    <table class="tabla-usuarios">
+      <thead>
+        <tr>
+          <th scope="col">Cuenta</th>
+          <th scope="col">Rol</th>
+          <th scope="col">Creada</th>
+          <th scope="col">Acciones</th>
+        </tr>
+      </thead>
+      <tbody id="usuarios"></tbody>
+    </table>
+  </div>
+  <div class="usuarios-vacio" id="usuariosVacio" hidden>
+    <span aria-hidden="true">⌕</span>
+    <strong>No encontramos usuarios</strong>
+    <p>Prueba con otro filtro o crea una cuenta nueva.</p>
+  </div>
+</section>
+<dialog class="dialogo-usuario" id="dialogoUsuario" aria-labelledby="dialogoUsuarioTitulo">
+  <form id="formUsuario" class="form-usuario">
+    <p class="sobrelinea">GESTIÓN DE CUENTAS</p>
+    <h2 id="dialogoUsuarioTitulo">Crear usuario</h2>
+    <p class="usuarios-descripcion" id="dialogoUsuarioDescripcion"></p>
+    <label for="usuarioCorreo">Correo electrónico</label>
+    <input id="usuarioCorreo" type="email" autocomplete="off" maxlength="254" required>
+    <label for="usuarioPassword">Contraseña</label>
+    <input id="usuarioPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128">
+    <small id="usuarioPasswordAyuda" class="campo-ayuda"></small>
+    <label for="usuarioRol">Rol de acceso</label>
+    <select id="usuarioRol">
+      <option value="usuario">Usuario</option>
+      <option value="admin">Administrador</option>
+    </select>
+    <p id="dialogoUsuarioAviso" class="aviso" aria-live="polite"></p>
+    <div class="dialogo-acciones">
+      <button class="boton-secundario" id="cancelarUsuario" type="button">Cancelar</button>
+      <button class="principal" id="guardarUsuario" type="submit">Crear usuario</button>
+    </div>
+  </form>
+</dialog>
 </main>
 
 

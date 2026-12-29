@@ -11,7 +11,9 @@ Requiere Node.js 22 o superior y una base de datos PostgreSQL ya creada.
 4. Ejecute `npm run db:init` para preparar las tablas.
 5. Ejecute `npm start` y abra http://localhost:3000.
 6. La primera persona crea la cuenta administradora con el token de configuración.
-   Después, el administrador puede crear cuentas individuales desde la página.
+   Después, el administrador puede abrir «Usuarios» para consultar, crear,
+   editar y eliminar cuentas y cambiar sus roles. El sistema protege la cuenta
+   de la sesión actual y evita quitar o eliminar al último administrador.
 
 La página no funciona abriendo `index.html` directamente: necesita el servidor.
 

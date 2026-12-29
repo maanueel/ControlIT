@@ -182,7 +182,10 @@ let tareas = [],
   filtro = null,
   vistaPrevia = null,
   firma = "",
-  version = 0;
+  version = 0,
+  sesionActual = null,
+  usuarios = [],
+  usuarioEditandoId = null;
 const SIN_CONEXION =
   "No se pudo conectar con el servidor. Los cambios no se están guardando.";
 async function cargar() {
@@ -474,6 +477,7 @@ let timerRevision = null;
 function mostrarAcceso(mensaje = "") {
   $("app").hidden = true;
   $("auth").hidden = false;
+  sesionActual = null;
   $("loginForm").hidden = false;
   $("setupForm").hidden = true;
   $("authAviso").textContent = mensaje;
@@ -483,29 +487,143 @@ function mostrarAcceso(mensaje = "") {
   }
 }
 async function cargarUsuarios() {
-  if ($("adminPanel").hidden) return;
+  if (!sesionActual || sesionActual.rol !== "admin") return;
   try {
-    const usuarios = await authRequest("/users");
-    const lista = $("usuarios");
-    lista.textContent = "";
-    for (const usuario of usuarios) {
-      const item = el(
-        "li",
-        "",
-        usuario.email + (usuario.rol === "admin" ? " (administrador)" : ""),
-      );
-      lista.append(item);
-    }
+    usuarios = await authRequest("/users");
+    pintarUsuarios();
   } catch (e) {
-    $("adminAviso").textContent = e.message;
+    $("usuariosAviso").textContent = e.message;
   }
+}
+function iniciales(email) {
+  return email
+    .split("@")[0]
+    .split(/[._-]/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((parte) => parte[0])
+    .join("");
+}
+function fechaUsuario(valor) {
+  const fechaCreacion = new Date(valor);
+  return Number.isNaN(fechaCreacion.getTime())
+    ? "Sin dato"
+    : fechaCreacion.toLocaleDateString("es-GT", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+}
+function pintarUsuarios() {
+  const busqueda = $("buscarUsuario").value.trim().toLowerCase();
+  const rol = $("filtrarRol").value;
+  const visibles = usuarios.filter(
+    (usuario) =>
+      usuario.email.toLowerCase().includes(busqueda) &&
+      (!rol || usuario.rol === rol),
+  );
+  const lista = $("usuarios");
+  lista.textContent = "";
+  $("usuariosResumen").textContent =
+    visibles.length === usuarios.length
+      ? `${usuarios.length} ${usuarios.length === 1 ? "cuenta" : "cuentas"}`
+      : `${visibles.length} de ${usuarios.length} cuentas`;
+  $("usuariosTablaContenedor").hidden = visibles.length === 0;
+  $("usuariosVacio").hidden = visibles.length !== 0;
+  for (const usuario of visibles) {
+    const fila = el("tr");
+    const cuenta = el("td");
+    const identidad = el("div", "cuenta-usuario");
+    identidad.append(
+      el("span", "avatar-usuario", iniciales(usuario.email)),
+      el("span", "correo-usuario", usuario.email),
+    );
+    cuenta.append(identidad);
+    const rolCelda = el("td");
+    rolCelda.append(
+      el(
+        "span",
+        "insignia-rol" + (usuario.rol === "admin" ? " admin" : ""),
+        usuario.rol === "admin" ? "Administrador" : "Usuario",
+      ),
+    );
+    const fechaCelda = el("td", "", fechaUsuario(usuario.creado));
+    const acciones = el("td");
+    const grupo = el("div", "acciones-usuario");
+    grupo.append(
+      boton("Editar", () => abrirDialogoUsuario(usuario)),
+      boton(
+        "Eliminar",
+        () => eliminarUsuario(usuario),
+      ),
+    );
+    const eliminar = grupo.lastElementChild;
+    const esMiCuenta = String(usuario.id) === String(sesionActual.id);
+    if (esMiCuenta) {
+      eliminar.disabled = true;
+      eliminar.title = "No puedes eliminar tu propia cuenta.";
+    }
+    acciones.append(grupo);
+    fila.append(cuenta, rolCelda, fechaCelda, acciones);
+    lista.append(fila);
+  }
+}
+function abrirDialogoUsuario(usuario = null) {
+  usuarioEditandoId = usuario ? usuario.id : null;
+  $("dialogoUsuarioTitulo").textContent = usuario
+    ? "Editar usuario"
+    : "Crear usuario";
+  $("dialogoUsuarioDescripcion").textContent = usuario
+    ? "Actualiza el correo, el acceso o el rol de esta cuenta."
+    : "Crea una cuenta para que alguien pueda acceder al control de TI.";
+  $("usuarioCorreo").value = usuario ? usuario.email : "";
+  $("usuarioPassword").value = "";
+  $("usuarioPassword").required = !usuario;
+  $("usuarioPasswordAyuda").textContent = usuario
+    ? "Déjala vacía para conservar la contraseña actual."
+    : "Usa de 12 a 128 caracteres.";
+  $("usuarioRol").value = usuario ? usuario.rol : "usuario";
+  $("guardarUsuario").textContent = usuario ? "Guardar cambios" : "Crear usuario";
+  $("dialogoUsuarioAviso").textContent = "";
+  $("dialogoUsuario").showModal();
+  $("usuarioCorreo").focus();
+}
+async function eliminarUsuario(usuario) {
+  if (String(usuario.id) === String(sesionActual.id)) {
+    $("usuariosAviso").textContent = "No puedes eliminar tu propia cuenta.";
+    return;
+  }
+  if (
+    !window.confirm(
+      `¿Eliminar la cuenta de ${usuario.email}? También se cerrarán sus sesiones.`,
+    )
+  )
+    return;
+  $("usuariosAviso").textContent = "";
+  try {
+    await authRequest("/users/" + usuario.id, "DELETE");
+    $("usuariosAviso").textContent = "Cuenta eliminada.";
+    await cargarUsuarios();
+  } catch (e) {
+    $("usuariosAviso").textContent = e.message;
+  }
+}
+function mostrarVista(nombre) {
+  const verUsuarios = nombre === "usuarios";
+  $("vistaTareas").hidden = verUsuarios;
+  $("vistaUsuarios").hidden = !verUsuarios;
+  $("tabTareas").setAttribute("aria-current", String(!verUsuarios));
+  $("tabUsuarios").setAttribute("aria-current", String(verUsuarios));
+  if (verUsuarios) cargarUsuarios();
 }
 async function mostrarAplicacion(usuario) {
   $("auth").hidden = true;
   $("app").hidden = false;
+  sesionActual = usuario;
   $("usuarioActual").textContent = usuario.email;
-  $("adminPanel").hidden = usuario.rol !== "admin";
-  $("adminAviso").textContent = "";
+  $("tabUsuarios").hidden = usuario.rol !== "admin";
+  $("usuariosAviso").textContent = "";
+  mostrarVista("tareas");
   await cargar();
   await cargarUsuarios();
   if (!timerRevision) timerRevision = setInterval(revisar, 15000);
@@ -542,6 +660,48 @@ $("loginForm").onsubmit = async (e) => {
   }
 };
 
+$("tabTareas").onclick = () => mostrarVista("tareas");
+$("tabUsuarios").onclick = () => mostrarVista("usuarios");
+$("buscarUsuario").oninput = pintarUsuarios;
+$("filtrarRol").onchange = pintarUsuarios;
+$("nuevoUsuario").onclick = () => abrirDialogoUsuario();
+$("cancelarUsuario").onclick = () => $("dialogoUsuario").close();
+$("formUsuario").onsubmit = async (e) => {
+  e.preventDefault();
+  $("dialogoUsuarioAviso").textContent = "";
+  const datos = {
+    email: $("usuarioCorreo").value.trim(),
+    rol: $("usuarioRol").value,
+  };
+  if ($("usuarioPassword").value)
+    datos.password = $("usuarioPassword").value;
+  try {
+    const ruta = usuarioEditandoId
+      ? "/users/" + usuarioEditandoId
+      : "/users";
+    const resultado = await authRequest(
+      ruta,
+      usuarioEditandoId ? "PATCH" : "POST",
+      datos,
+    );
+    if (
+      usuarioEditandoId &&
+      String(resultado.user.id) === String(sesionActual.id)
+    ) {
+      sesionActual = resultado.user;
+      $("usuarioActual").textContent = resultado.user.email;
+    }
+    $("dialogoUsuario").close();
+    $("usuariosAviso").textContent = usuarioEditandoId
+      ? "Cambios guardados."
+      : "Cuenta creada.";
+    usuarioEditandoId = null;
+    await cargarUsuarios();
+  } catch (error) {
+    $("dialogoUsuarioAviso").textContent = error.message;
+  }
+};
+
 $("setupForm").onsubmit = async (e) => {
   e.preventDefault();
   $("authAviso").textContent = "";
@@ -557,22 +717,6 @@ $("setupForm").onsubmit = async (e) => {
     await mostrarAplicacion(resultado.user);
   } catch (error) {
     $("authAviso").textContent = error.message;
-  }
-};
-
-$("newUserForm").onsubmit = async (e) => {
-  e.preventDefault();
-  $("adminAviso").textContent = "";
-  try {
-    await authRequest("/users", "POST", {
-      email: $("newUserEmail").value.trim(),
-      password: $("newUserPassword").value,
-    });
-    $("newUserForm").reset();
-    $("adminAviso").textContent = "Cuenta creada.";
-    await cargarUsuarios();
-  } catch (error) {
-    $("adminAviso").textContent = error.message;
   }
 };
 

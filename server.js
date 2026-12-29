@@ -317,18 +317,20 @@ app.get("/api/auth/users", autenticar, soloAdmin, async (req, res, next) => {
 });
 
 app.post("/api/auth/users", autenticar, soloAdmin, async (req, res, next) => {
-  const { email, password } = req.body ?? {};
+  const { email, password, rol = "usuario" } = req.body ?? {};
   if (
     !emailValido(email) ||
     typeof password !== "string" ||
     password.length < 12 ||
-    password.length > 128
+    password.length > 128 ||
+    !["admin", "usuario"].includes(rol)
   )
     return res.status(400).json({
-      error: "Usa un correo válido y una contraseña de 12 a 128 caracteres.",
+      error:
+        "Usa un correo válido, una contraseña de 12 a 128 caracteres y un rol válido.",
     });
   try {
-    const usuario = await registrarUsuario(email, password, "usuario");
+    const usuario = await registrarUsuario(email, password, rol);
     res.status(201).json({ user: usuario });
   } catch (e) {
     if (e.code === "23505")
@@ -338,6 +340,147 @@ app.post("/api/auth/users", autenticar, soloAdmin, async (req, res, next) => {
     next(e);
   }
 });
+
+app.patch(
+  "/api/auth/users/:id",
+  autenticar,
+  soloAdmin,
+  async (req, res, next) => {
+    const { email, password, rol } = req.body ?? {};
+    if (
+      (email !== undefined && !emailValido(email)) ||
+      (password !== undefined &&
+        (typeof password !== "string" ||
+          password.length < 12 ||
+          password.length > 128)) ||
+      (rol !== undefined && !["admin", "usuario"].includes(rol)) ||
+      (email === undefined && password === undefined && rol === undefined)
+    )
+      return res.status(400).json({ error: "Datos de usuario no válidos." });
+
+    try {
+      const passwordHash =
+        password === undefined ? null : await crearHashPassword(password);
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("LOCK TABLE usuarios IN EXCLUSIVE MODE");
+        const actual = await client.query(
+          "SELECT id, email, rol, creado FROM usuarios WHERE id = $1 FOR UPDATE",
+          [req.params.id],
+        );
+        if (!actual.rowCount) {
+          await client.query("ROLLBACK");
+          return res.status(404).json({ error: "El usuario no existe." });
+        }
+
+        const usuarioActualizado = actual.rows[0];
+        const nuevoRol = rol ?? usuarioActualizado.rol;
+        if (
+          String(usuarioActualizado.id) === String(req.usuario.id) &&
+          nuevoRol !== "admin"
+        ) {
+          await client.query("ROLLBACK");
+          return res
+            .status(409)
+            .json({ error: "No puedes quitarte tu propio rol de administrador." });
+        }
+        if (usuarioActualizado.rol === "admin" && nuevoRol !== "admin") {
+          const otrosAdministradores = await client.query(
+            "SELECT count(*)::int AS total FROM usuarios WHERE rol = 'admin' AND id <> $1",
+            [req.params.id],
+          );
+          if (otrosAdministradores.rows[0].total === 0) {
+            await client.query("ROLLBACK");
+            return res.status(409).json({
+              error: "Debe permanecer al menos un administrador.",
+            });
+          }
+        }
+
+        const resultado = await client.query(
+          `UPDATE usuarios
+           SET email = $2,
+               rol = $3,
+               password_hash = COALESCE($4, password_hash)
+           WHERE id = $1
+           RETURNING id, email, rol, creado`,
+          [
+            req.params.id,
+            email === undefined ? usuarioActualizado.email : email.toLowerCase(),
+            nuevoRol,
+            passwordHash,
+          ],
+        );
+        if (passwordHash) {
+          await client.query(
+            "DELETE FROM sesiones WHERE usuario_id = $1 AND token_hash <> $2",
+            [req.params.id, req.tokenHash],
+          );
+        }
+        await client.query("COMMIT");
+        res.json({ user: resultado.rows[0] });
+      } catch (e) {
+        await client.query("ROLLBACK").catch(() => {});
+        if (e.code === "23505")
+          return res
+            .status(409)
+            .json({ error: "Ya existe una cuenta con ese correo." });
+        next(e);
+      } finally {
+        client.release();
+      }
+    } catch (e) {
+      next(e);
+    }
+  },
+);
+
+app.delete(
+  "/api/auth/users/:id",
+  autenticar,
+  soloAdmin,
+  async (req, res, next) => {
+    if (String(req.params.id) === String(req.usuario.id))
+      return res
+        .status(409)
+        .json({ error: "No puedes eliminar tu propia cuenta." });
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("LOCK TABLE usuarios IN EXCLUSIVE MODE");
+      const objetivo = await client.query(
+        "SELECT id, rol FROM usuarios WHERE id = $1 FOR UPDATE",
+        [req.params.id],
+      );
+      if (!objetivo.rowCount) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "El usuario no existe." });
+      }
+      if (objetivo.rows[0].rol === "admin") {
+        const otrosAdministradores = await client.query(
+          "SELECT count(*)::int AS total FROM usuarios WHERE rol = 'admin' AND id <> $1",
+          [req.params.id],
+        );
+        if (otrosAdministradores.rows[0].total === 0) {
+          await client.query("ROLLBACK");
+          return res
+            .status(409)
+            .json({ error: "Debe permanecer al menos un administrador." });
+        }
+      }
+      await client.query("DELETE FROM usuarios WHERE id = $1", [req.params.id]);
+      await client.query("COMMIT");
+      res.status(204).end();
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => {});
+      next(e);
+    } finally {
+      client.release();
+    }
+  },
+);
 
 // El ciclo de trabajo se reinicia cada día a las 19:00 UTC.
 function corte(ahora = Date.now()) {

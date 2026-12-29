@@ -5,13 +5,15 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "db:init": "node db/init.js"
+    "db:init": "node db/init.js",
+    "build": "node scripts/build.js"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
     "express": "^5.3.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "serverless-http": "^3.2.0"
   }
 }

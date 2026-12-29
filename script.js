@@ -153,8 +153,26 @@ async function api(ruta, metodo = "GET", datos) {
     headers: datos ? { "Content-Type": "application/json" } : {},
     body: datos ? JSON.stringify(datos) : undefined,
   });
+  if (r.status === 401) {
+    mostrarAcceso("La sesión venció. Inicia sesión de nuevo.");
+    throw new Error("AUTH_REQUIRED");
+  }
   if (!r.ok) throw new Error("HTTP " + r.status);
   return r.json();
+}
+async function authRequest(ruta, metodo = "GET", datos) {
+  const r = await fetch("/api/auth" + ruta, {
+    method: metodo,
+    headers: datos ? { "Content-Type": "application/json" } : {},
+    body: datos ? JSON.stringify(datos) : undefined,
+  });
+  const contenido = r.status === 204 ? null : await r.json();
+  if (!r.ok) {
+    const error = new Error(contenido?.error || "No se pudo completar la solicitud.");
+    error.status = r.status;
+    throw error;
+  }
+  return contenido;
 }
 const reclasificar = (t) =>
   t.motivo === "Prioridad asignada manualmente."
@@ -449,8 +467,125 @@ const revisar = () => {
   reloj();
   cargar();
 };
-setInterval(revisar, 15000);
-document.addEventListener("visibilitychange", revisar);
 $("nueva").value = leer("semaforo-borrador") || "";
 previa();
-revisar();
+
+let timerRevision = null;
+function mostrarAcceso(mensaje = "") {
+  $("app").hidden = true;
+  $("auth").hidden = false;
+  $("loginForm").hidden = false;
+  $("setupForm").hidden = true;
+  $("authAviso").textContent = mensaje;
+  if (timerRevision) {
+    clearInterval(timerRevision);
+    timerRevision = null;
+  }
+}
+async function cargarUsuarios() {
+  if ($("adminPanel").hidden) return;
+  try {
+    const usuarios = await authRequest("/users");
+    const lista = $("usuarios");
+    lista.textContent = "";
+    for (const usuario of usuarios) {
+      const item = el(
+        "li",
+        "",
+        usuario.email + (usuario.rol === "admin" ? " (administrador)" : ""),
+      );
+      lista.append(item);
+    }
+  } catch (e) {
+    $("adminAviso").textContent = e.message;
+  }
+}
+async function mostrarAplicacion(usuario) {
+  $("auth").hidden = true;
+  $("app").hidden = false;
+  $("usuarioActual").textContent = usuario.email;
+  $("adminPanel").hidden = usuario.rol !== "admin";
+  $("adminAviso").textContent = "";
+  await cargar();
+  await cargarUsuarios();
+  if (!timerRevision) timerRevision = setInterval(revisar, 15000);
+}
+async function iniciarAcceso() {
+  try {
+    const estado = await authRequest("/status");
+    $("setupForm").hidden = !estado.setupAvailable;
+    $("loginForm").hidden = estado.setupAvailable;
+    $("authAviso").textContent = estado.setupAvailable
+      ? "Crea la cuenta administradora inicial para comenzar."
+      : "";
+    if (estado.user) {
+      await mostrarAplicacion(estado.user);
+    }
+  } catch {
+    mostrarAcceso("No se pudo conectar con el servidor.");
+  }
+}
+
+$("loginForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("authAviso").textContent = "";
+  try {
+    const resultado = await authRequest("/login", "POST", {
+      email: $("loginEmail").value.trim(),
+      password: $("loginPassword").value,
+      remember: $("rememberDevice").checked,
+    });
+    $("loginPassword").value = "";
+    await mostrarAplicacion(resultado.user);
+  } catch (error) {
+    $("authAviso").textContent = error.message;
+  }
+};
+
+$("setupForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("authAviso").textContent = "";
+  try {
+    const resultado = await authRequest("/setup", "POST", {
+      token: $("setupToken").value,
+      email: $("setupEmail").value.trim(),
+      password: $("setupPassword").value,
+      remember: $("setupRemember").checked,
+    });
+    $("setupToken").value = "";
+    $("setupPassword").value = "";
+    await mostrarAplicacion(resultado.user);
+  } catch (error) {
+    $("authAviso").textContent = error.message;
+  }
+};
+
+$("newUserForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("adminAviso").textContent = "";
+  try {
+    await authRequest("/users", "POST", {
+      email: $("newUserEmail").value.trim(),
+      password: $("newUserPassword").value,
+    });
+    $("newUserForm").reset();
+    $("adminAviso").textContent = "Cuenta creada.";
+    await cargarUsuarios();
+  } catch (error) {
+    $("adminAviso").textContent = error.message;
+  }
+};
+
+$("cerrarSesion").onclick = async () => {
+  try {
+    await authRequest("/logout", "POST", {});
+    mostrarAcceso("Sesión cerrada.");
+  } catch (error) {
+    $("aviso").textContent = error.message;
+  }
+};
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("app").hidden) revisar();
+});
+iniciarAcceso();

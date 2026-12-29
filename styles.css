@@ -312,3 +312,70 @@ li.hecha .tarea {
   margin: 0 0 10px;
   font-size: 14px;
 }
+[hidden] {
+  display: none !important;
+}
+.acceso {
+  max-width: 520px;
+  margin: 8vh auto;
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+}
+.acceso h1 {
+  font: 600 clamp(28px, 4.5vw, 40px) / 1.15 var(--titulo);
+  margin: 0 0 8px;
+}
+.acceso .intro {
+  margin: 0 0 20px;
+}
+.acceso form,
+.admin-panel form {
+  display: grid;
+  gap: 10px;
+}
+.acceso input:not([type="checkbox"]),
+.admin-panel input {
+  width: 100%;
+  font: inherit;
+  padding: 10px;
+  border: 1px solid var(--linea);
+  border-radius: 4px;
+  background: var(--fondo);
+  color: var(--tinta);
+}
+.casilla {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+.sesion-barra {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.admin-panel {
+  grid-column: 1 / -1;
+  background: var(--panel);
+  border: 1px solid var(--linea);
+  padding: 16px;
+  margin-bottom: 8px;
+}
+.admin-panel h2 {
+  margin: 0 0 12px;
+}
+.admin-panel #usuarios {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+@media (max-width: 700px) {
+  .acceso {
+    margin: 16px;
+    padding: 18px;
+  }
+}

@@ -11,9 +11,51 @@
 </head>
 <body>
 
-<main class="hoja">
+<main class="acceso" id="auth">
+  <h1>Control de prioridades de TI</h1>
+  <p class="intro">Inicie sesión para consultar y administrar las tareas.</p>
+  <p id="authAviso" class="aviso" aria-live="polite"></p>
+  <form id="loginForm">
+    <label for="loginEmail">Correo</label>
+    <input id="loginEmail" type="email" autocomplete="username" maxlength="254" required>
+    <label for="loginPassword">Contraseña</label>
+    <input id="loginPassword" type="password" autocomplete="current-password" maxlength="128" required>
+    <label class="casilla"><input id="rememberDevice" type="checkbox"> Confiar en este dispositivo durante 30 días</label>
+    <button class="principal" type="submit">Iniciar sesión</button>
+  </form>
+  <form id="setupForm" hidden>
+    <h2>Crear cuenta administradora inicial</h2>
+    <p class="ayuda">Use el token de configuración privado que definió en el servidor.</p>
+    <label for="setupToken">Token de configuración</label>
+    <input id="setupToken" type="password" autocomplete="off" required>
+    <label for="setupEmail">Correo administrador</label>
+    <input id="setupEmail" type="email" autocomplete="username" maxlength="254" required>
+    <label for="setupPassword">Contraseña (mínimo 12 caracteres)</label>
+    <input id="setupPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+    <label class="casilla"><input id="setupRemember" type="checkbox" checked> Confiar en este dispositivo durante 30 días</label>
+    <button class="principal" type="submit">Crear administrador</button>
+  </form>
+</main>
+
+<main class="hoja" id="app" hidden>
+<div class="sesion-barra">
+  <span>Sesión: <strong id="usuarioActual"></strong></span>
+  <button class="enlace" id="cerrarSesion" type="button">Cerrar sesión</button>
+</div>
 <h1>Control de prioridades de TI<span id="hoy"></span></h1>
 <p class="intro">Registre cada solicitud o incidencia y el sistema sugerirá su nivel de prioridad.</p>
+<section class="admin-panel" id="adminPanel" hidden>
+  <h2>Administrar usuarios</h2>
+  <form id="newUserForm">
+    <label for="newUserEmail">Correo del nuevo usuario</label>
+    <input id="newUserEmail" type="email" autocomplete="off" maxlength="254" required>
+    <label for="newUserPassword">Contraseña temporal (mínimo 12 caracteres)</label>
+    <input id="newUserPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+    <button class="principal" type="submit">Crear cuenta</button>
+    <p id="adminAviso" class="aviso" aria-live="polite"></p>
+  </form>
+  <ul id="usuarios"></ul>
+</section>
 <aside class="poste">
   <div class="caja" role="group" aria-label="Filtrar por prioridad">
     <button class="luz" data-n="rojo" aria-pressed="false"><b>0</b><span>Inmediata</span></button>

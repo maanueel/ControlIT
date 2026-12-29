@@ -1,13 +1,34 @@
 require("./db/config");
 const path = require("node:path");
+const {
+  createHash,
+  randomBytes,
+  scrypt: scryptCallback,
+  timingSafeEqual,
+} = require("node:crypto");
+const { promisify } = require("node:util");
 const express = require("express");
 const { Pool } = require("pg");
 
-const pool = new Pool();
+const scrypt = promisify(scryptCallback);
+const pool = new Pool({
+  ssl: process.env.PGSSL === "true" ? { rejectUnauthorized: true } : undefined,
+});
 pool.on("error", (e) => console.error("PostgreSQL: " + e.message));
 
 const app = express();
 app.use(express.json({ limit: "10kb" }));
+app.use((req, res, next) => {
+  if (!Buffer.isBuffer(req.body)) return next();
+  if (req.body.length > 10 * 1024)
+    return res.status(413).json({ error: "La solicitud es demasiado grande." });
+  try {
+    req.body = req.body.length ? JSON.parse(req.body.toString("utf8")) : {};
+    next();
+  } catch {
+    res.status(400).json({ error: "El cuerpo JSON no es válido." });
+  }
+});
 
 // Solo se publican estos archivos; así .env y el código del servidor no se exponen.
 for (const [ruta, archivo] of [
@@ -16,6 +37,306 @@ for (const [ruta, archivo] of [
   ["/styles.css", "styles.css"],
 ])
   app.get(ruta, (req, res) => res.sendFile(path.join(__dirname, archivo)));
+
+const COOKIE_SEGURA =
+  process.env.NODE_ENV === "production" || process.env.NETLIFY === "true";
+const TOKEN_COOKIE = COOKIE_SEGURA
+  ? "__Host-control_it_session"
+  : "control_it_session";
+const DURACION_SESION = 12 * 60 * 60 * 1000;
+const DURACION_DISPOSITIVO = 30 * 24 * 60 * 60 * 1000;
+
+function hashToken(token) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function leerCookie(req, nombre) {
+  const cookies = req.headers.cookie || "";
+  for (const parte of cookies.split(";")) {
+    const separador = parte.indexOf("=");
+    if (separador < 0) continue;
+    if (parte.slice(0, separador).trim() === nombre)
+      return parte.slice(separador + 1).trim();
+  }
+  return "";
+}
+
+function cookie(token, maxAge) {
+  const atributos = [
+    `${TOKEN_COOKIE}=${token}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${Math.floor(maxAge / 1000)}`,
+  ];
+  if (COOKIE_SEGURA) atributos.push("Secure");
+  return atributos.join("; ");
+}
+
+function borrarCookie() {
+  const atributos = [
+    `${TOKEN_COOKIE}=`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    "Max-Age=0",
+  ];
+  if (COOKIE_SEGURA) atributos.push("Secure");
+  return atributos.join("; ");
+}
+
+async function emitirSesion(res, usuario, recordar) {
+  const token = randomBytes(32).toString("hex");
+  const duracion = recordar ? DURACION_DISPOSITIVO : DURACION_SESION;
+  await pool.query(
+    "INSERT INTO sesiones (token_hash, usuario_id, expira) VALUES ($1, $2, $3)",
+    [hashToken(token), usuario.id, new Date(Date.now() + duracion)],
+  );
+  res.setHeader("Set-Cookie", cookie(token, duracion));
+}
+
+async function autenticar(req, res, next) {
+  const token = leerCookie(req, TOKEN_COOKIE);
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    res.status(401).json({ error: "Inicia sesión para continuar." });
+    return;
+  }
+  try {
+    const resultado = await pool.query(
+      `SELECT u.id, u.email, u.rol, s.token_hash
+     FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
+     WHERE s.token_hash = $1 AND s.expira > now()`,
+      [hashToken(token)],
+    );
+    if (!resultado.rowCount) {
+      res.setHeader("Set-Cookie", borrarCookie());
+      res
+        .status(401)
+        .json({ error: "La sesión venció. Inicia sesión de nuevo." });
+      return;
+    }
+    req.usuario = resultado.rows[0];
+    req.tokenHash = resultado.rows[0].token_hash;
+    next();
+  } catch (e) {
+    next(e);
+  }
+}
+
+function soloAdmin(req, res, next) {
+  if (req.usuario.rol !== "admin") {
+    res.status(403).json({ error: "Se requiere una cuenta administradora." });
+    return;
+  }
+  next();
+}
+
+function origenValido(req, res, next) {
+  const origen = req.get("origin");
+  if (!origen) return next();
+  try {
+    const host = req.get("x-forwarded-host") || req.get("host");
+    if (new URL(origen).host === host) return next();
+  } catch {
+    // Rechaza un Origin inválido sin revelar detalles.
+  }
+  res.status(403).json({ error: "Origen no permitido." });
+}
+
+function emailValido(email) {
+  return (
+    typeof email === "string" &&
+    email.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  );
+}
+
+async function crearHashPassword(password) {
+  const sal = randomBytes(16);
+  const derivada = await scrypt(password, sal, 64);
+  return `scrypt$${sal.toString("hex")}$${derivada.toString("hex")}`;
+}
+
+async function passwordCorrecta(password, guardada) {
+  const partes = guardada.split("$");
+  if (partes.length !== 3 || partes[0] !== "scrypt") return false;
+  const sal = Buffer.from(partes[1], "hex");
+  const esperada = Buffer.from(partes[2], "hex");
+  if (sal.length !== 16 || esperada.length !== 64) return false;
+  const calculada = await scrypt(password, sal, esperada.length);
+  return timingSafeEqual(esperada, calculada);
+}
+
+async function registrarUsuario(email, password, rol, db = pool) {
+  const hash = await crearHashPassword(password);
+  const resultado = await db.query(
+    "INSERT INTO usuarios (email, password_hash, rol) VALUES ($1, $2, $3) RETURNING id, email, rol",
+    [email.toLowerCase(), hash, rol],
+  );
+  return resultado.rows[0];
+}
+
+app.use("/api", origenValido);
+
+app.get("/api/auth/status", async (req, res, next) => {
+  try {
+    const resultado = await pool.query(
+      "SELECT EXISTS (SELECT 1 FROM usuarios) AS existe",
+    );
+    const token = leerCookie(req, TOKEN_COOKIE);
+    let usuario = null;
+    if (/^[a-f0-9]{64}$/.test(token)) {
+      const sesion = await pool.query(
+        `SELECT u.id, u.email, u.rol
+         FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
+         WHERE s.token_hash = $1 AND s.expira > now()`,
+        [hashToken(token)],
+      );
+      usuario = sesion.rows[0] || null;
+      if (!usuario) res.setHeader("Set-Cookie", borrarCookie());
+    }
+    res.json({
+      setupAvailable:
+        !resultado.rows[0].existe && Boolean(process.env.SETUP_TOKEN),
+      user: usuario,
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+app.post("/api/auth/setup", async (req, res, next) => {
+  const { token, email, password, remember } = req.body ?? {};
+  const secreto = process.env.SETUP_TOKEN || "";
+  const coincide =
+    typeof token === "string" &&
+    Boolean(secreto) &&
+    timingSafeEqual(
+      createHash("sha256").update(token).digest(),
+      createHash("sha256").update(secreto).digest(),
+    );
+  if (!coincide)
+    return res
+      .status(403)
+      .json({ error: "Token de configuración incorrecto." });
+  if (
+    !emailValido(email) ||
+    typeof password !== "string" ||
+    password.length < 12 ||
+    password.length > 128
+  )
+    return res.status(400).json({
+      error: "Usa un correo válido y una contraseña de 12 a 128 caracteres.",
+    });
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE usuarios IN EXCLUSIVE MODE");
+    const existe = await client.query("SELECT 1 FROM usuarios LIMIT 1");
+    if (existe.rowCount) {
+      await client.query("ROLLBACK");
+      return res
+        .status(409)
+        .json({ error: "La configuración inicial ya se completó." });
+    }
+    const usuario = await registrarUsuario(email, password, "admin", client);
+    await client.query("COMMIT");
+    await emitirSesion(res, usuario, Boolean(remember));
+    res.status(201).json({ user: usuario });
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    next(e);
+  } finally {
+    client.release();
+  }
+});
+
+app.post("/api/auth/login", async (req, res, next) => {
+  const { email, password, remember } = req.body ?? {};
+  if (
+    !emailValido(email) ||
+    typeof password !== "string" ||
+    password.length > 128
+  )
+    return res.status(400).json({ error: "Correo o contraseña no válidos." });
+  try {
+    const resultado = await pool.query(
+      "SELECT id, email, rol, password_hash FROM usuarios WHERE email = $1",
+      [email.toLowerCase()],
+    );
+    const usuario = resultado.rows[0];
+    const valida = usuario
+      ? await passwordCorrecta(password, usuario.password_hash)
+      : (await scrypt(password, Buffer.alloc(16), 64), false);
+    if (!valida)
+      return res
+        .status(401)
+        .json({ error: "Correo o contraseña incorrectos." });
+    await emitirSesion(res, usuario, Boolean(remember));
+    res.json({
+      user: { id: usuario.id, email: usuario.email, rol: usuario.rol },
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+app.post("/api/auth/logout", autenticar, async (req, res, next) => {
+  try {
+    await pool.query("DELETE FROM sesiones WHERE token_hash = $1", [
+      req.tokenHash,
+    ]);
+    res.setHeader("Set-Cookie", borrarCookie());
+    res.status(204).end();
+  } catch (e) {
+    next(e);
+  }
+});
+
+app.get("/api/auth/me", autenticar, (req, res) => {
+  res.json({
+    user: {
+      id: req.usuario.id,
+      email: req.usuario.email,
+      rol: req.usuario.rol,
+    },
+  });
+});
+
+app.get("/api/auth/users", autenticar, soloAdmin, async (req, res, next) => {
+  try {
+    const resultado = await pool.query(
+      "SELECT id, email, rol, creado FROM usuarios ORDER BY creado, id",
+    );
+    res.json(resultado.rows);
+  } catch (e) {
+    next(e);
+  }
+});
+
+app.post("/api/auth/users", autenticar, soloAdmin, async (req, res, next) => {
+  const { email, password } = req.body ?? {};
+  if (
+    !emailValido(email) ||
+    typeof password !== "string" ||
+    password.length < 12 ||
+    password.length > 128
+  )
+    return res.status(400).json({
+      error: "Usa un correo válido y una contraseña de 12 a 128 caracteres.",
+    });
+  try {
+    const usuario = await registrarUsuario(email, password, "usuario");
+    res.status(201).json({ user: usuario });
+  } catch (e) {
+    if (e.code === "23505")
+      return res
+        .status(409)
+        .json({ error: "Ya existe una cuenta con ese correo." });
+    next(e);
+  }
+});
 
 // El ciclo de trabajo se reinicia cada día a las 19:00 UTC.
 function corte(ahora = Date.now()) {
@@ -39,6 +360,8 @@ const aTarea = (f) => ({
 const NIVELES = ["rojo", "amarillo", "verde"];
 const textoValido = (x, max) =>
   typeof x === "string" && x.trim() !== "" && x.length <= max;
+
+app.use("/api/tareas", autenticar);
 
 app.get("/api/tareas", async (req, res) => {
   const r = await pool.query(
@@ -68,7 +391,11 @@ app.get("/api/tareas/anterior", async (req, res) => {
 
 app.post("/api/tareas", async (req, res) => {
   const { texto, n, motivo } = req.body ?? {};
-  if (!textoValido(texto, 400) || !NIVELES.includes(n) || !textoValido(motivo, 2000))
+  if (
+    !textoValido(texto, 400) ||
+    !NIVELES.includes(n) ||
+    !textoValido(motivo, 2000)
+  )
     return res.status(400).json({ error: "Datos de la tarea no válidos." });
   const r = await pool.query(
     "INSERT INTO tareas (texto, n, motivo) VALUES ($1, $2, $3) RETURNING *",
@@ -139,9 +466,15 @@ app.use((err, req, res, next) => {
   });
 });
 
-const PUERTO = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || "127.0.0.1";
-app.listen(PUERTO, HOST, (e) => {
-  if (e) throw e;
-  console.log(`Control de TI en http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PUERTO}`);
-});
+if (require.main === module) {
+  const PUERTO = Number(process.env.PORT) || 3000;
+  const HOST = process.env.HOST || "127.0.0.1";
+  app.listen(PUERTO, HOST, (e) => {
+    if (e) throw e;
+    console.log(
+      `Control de TI en http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PUERTO}`,
+    );
+  });
+}
+
+module.exports = app;

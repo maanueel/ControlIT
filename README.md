@@ -28,15 +28,15 @@ La página no funciona abriendo `index.html` directamente: necesita el servidor.
 ## Publicar en Netlify
 
 Netlify publica la página y ejecuta el backend mediante una Netlify Function.
-La base PostgreSQL debe estar alojada en un proveedor accesible desde Internet;
-la base instalada en una computadora local no sirve para producción.
+La base debe estar alojada en Neon; la base instalada en una computadora local
+no es accesible desde Netlify.
 
-1. Crea una base PostgreSQL administrada y configura en Netlify las variables
-   `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSL=true` y
-   `SETUP_TOKEN`. Usa secretos distintos de los locales y no los subas a Git.
-2. Con esos datos en un `.env` local, ejecuta `npm run db:init` para preparar
-   las tablas de la base en la nube.
-3. Conecta en Netlify el repositorio de GitHub. `netlify.toml` define
+1. Ejecuta `neon init` para enlazar el proyecto y obtener `DATABASE_URL` y
+   `DATABASE_URL_UNPOOLED` en `.env`.
+2. Ejecuta `npm run db:init`; usa la URL sin pool para preparar las tablas.
+3. En Netlify configura `DATABASE_URL` con la URL pooled de Neon y un
+   `SETUP_TOKEN` privado. No subas esos valores a Git.
+4. Conecta en Netlify el repositorio de GitHub. `netlify.toml` define
    `npm run build`, la carpeta `public` y la función de API.
-4. Abre la URL de Netlify y crea la primera cuenta administradora con
+5. Abre la URL de Netlify y crea la primera cuenta administradora con
    `SETUP_TOKEN`. Luego elimina esa variable en Netlify y vuelve a desplegar.

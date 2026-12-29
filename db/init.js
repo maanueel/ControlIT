@@ -8,6 +8,10 @@ async function main() {
   if (!process.env.PGDATABASE)
     throw new Error("Falta PGDATABASE. Copie .env.example a .env.");
   const db = new Client({
+    connectionString:
+      process.env.DATABASE_URL_UNPOOLED ||
+      process.env.DATABASE_URL ||
+      undefined,
     ssl:
       process.env.PGSSL === "true"
         ? { rejectUnauthorized: true }

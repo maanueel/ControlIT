@@ -12,6 +12,7 @@ const { Pool } = require("pg");
 
 const scrypt = promisify(scryptCallback);
 const pool = new Pool({
+  connectionString: process.env.DATABASE_URL || undefined,
   ssl: process.env.PGSSL === "true" ? { rejectUnauthorized: true } : undefined,
 });
 pool.on("error", (e) => console.error("PostgreSQL: " + e.message));

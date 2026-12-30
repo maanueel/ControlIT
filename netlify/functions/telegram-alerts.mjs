@@ -16,6 +16,14 @@ function getEnv(name) {
     : process.env[name];
 }
 
+export function normalizeDatabaseUrl(databaseUrl) {
+  const url = new URL(databaseUrl);
+  const sslMode = url.searchParams.get("sslmode")?.toLowerCase();
+  if (["prefer", "require", "verify-ca"].includes(sslMode))
+    url.searchParams.set("sslmode", "verify-full");
+  return url.toString();
+}
+
 function mensajeTarea(tarea) {
   const vencimiento = new Intl.DateTimeFormat("es-GT", {
     dateStyle: "short",
@@ -125,7 +133,10 @@ export default async function telegramAlerts() {
       `Faltan variables de entorno requeridas: ${faltantes.join(", ")}`,
     );
 
-  const pool = new Pool({ connectionString: databaseUrl, max: 1 });
+  const pool = new Pool({
+    connectionString: normalizeDatabaseUrl(databaseUrl),
+    max: 1,
+  });
   let client;
   let bloqueoAdquirido = false;
   try {

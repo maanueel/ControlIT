@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { processDueAlerts } from "../netlify/functions/telegram-alerts.mjs";
+import {
+  normalizeDatabaseUrl,
+  processDueAlerts,
+} from "../netlify/functions/telegram-alerts.mjs";
 
 function fakeClient(tareas) {
   const alertadas = new Set();
@@ -26,6 +29,14 @@ const tarea = {
   n: "amarillo",
   vence_en: "2026-12-30T18:00:00.000Z",
 };
+
+test("usa verificación SSL completa para los modos heredados", () => {
+  const databaseUrl =
+    "postgresql://user:password@ep-example.neon.tech/neondb?sslmode=require";
+  const normalized = new URL(normalizeDatabaseUrl(databaseUrl));
+
+  assert.equal(normalized.searchParams.get("sslmode"), "verify-full");
+});
 
 test("envía una alerta a Telegram y registra el aviso para no repetirlo", async () => {
   const client = fakeClient([tarea]);

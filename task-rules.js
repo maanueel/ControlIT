@@ -1,0 +1,40 @@
+const ROLES = ["admin", "tecnico", "supervisor"];
+
+function puedeGestionarTareas(rol) {
+  return rol === "admin" || rol === "tecnico";
+}
+
+function vencimientoSupervisorValido(rol, vencimiento, ahora = Date.now()) {
+  return (
+    rol !== "supervisor" ||
+    (typeof vencimiento === "string" &&
+      Number.isFinite(Date.parse(vencimiento)) &&
+      Date.parse(vencimiento) > ahora)
+  );
+}
+
+function ampliacionValida(vencimiento, anterior, ahora = Date.now()) {
+  if (
+    typeof vencimiento !== "string" ||
+    !Number.isFinite(Date.parse(vencimiento)) ||
+    Date.parse(vencimiento) <= ahora
+  )
+    return false;
+  return !anterior || Date.parse(vencimiento) > Date.parse(anterior);
+}
+
+function motivoAmpliacionValido(motivo) {
+  return (
+    typeof motivo === "string" &&
+    motivo.trim() !== "" &&
+    motivo.length <= 2000
+  );
+}
+
+module.exports = {
+  ROLES,
+  ampliacionValida,
+  motivoAmpliacionValido,
+  puedeGestionarTareas,
+  vencimientoSupervisorValido,
+};

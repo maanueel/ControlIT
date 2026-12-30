@@ -14,9 +14,11 @@ Requiere Node.js 22 o superior y una base de datos PostgreSQL ya creada.
    Después, el administrador puede abrir «Usuarios» para consultar, crear,
    editar y eliminar cuentas y cambiar sus roles. El sistema protege la cuenta
    de la sesión actual y evita quitar o eliminar al último administrador.
-   El rol «Supervisor» puede crear y administrar tareas, pero los controles
-   para cambiar prioridad manualmente quedan deshabilitados y no puede
-   exportar registros a Excel. El vencimiento se define al crear la tarea.
+   Los roles disponibles son «Administrador», «Técnico» y «Supervisor».
+   Administrador tiene acceso total; Técnico conserva los permisos operativos
+   del antiguo rol Usuario. Supervisor puede consultar tareas y registrar
+   solicitudes con vencimiento, pero no puede cambiar prioridad, ampliar
+   vencimientos, resolver, eliminar ni exportar tareas.
 
 La página no funciona abriendo `index.html` directamente: necesita el servidor.
 
@@ -31,6 +33,10 @@ La página no funciona abriendo `index.html` directamente: necesita el servidor.
   durante el ciclo actual.
 - Al registrar una tarea se puede indicar manualmente una fecha y hora de
   vencimiento. El vencimiento se muestra en el registro y en la exportación.
+- El supervisor debe indicar un vencimiento futuro al registrar una solicitud.
+  Administradores y técnicos pueden ampliar el vencimiento de una tarea
+  pendiente indicando una nueva fecha posterior y una explicación obligatoria.
+  Cada ampliación queda registrada con la cuenta, la fecha y el motivo.
 - Si Telegram está configurado, una función programada revisa cada cinco
   minutos las tareas pendientes y avisa una sola vez cuando faltan tres horas
   o menos para su vencimiento. Las tareas resueltas o eliminadas no generan
@@ -51,6 +57,8 @@ no es accesible desde Netlify.
 1. Ejecuta `neon init` para enlazar el proyecto y obtener `DATABASE_URL` y
    `DATABASE_URL_UNPOOLED` en `.env`.
 2. Ejecuta `npm run db:init`; usa la URL sin pool para preparar las tablas.
+   La actualización convierte las cuentas con rol `usuario` a `tecnico` y crea
+   el historial de ampliaciones de vencimiento; aplícala antes de desplegar.
 3. En Netlify configura `DATABASE_URL` con la URL pooled de Neon y un
    `SETUP_TOKEN` privado. Para los avisos, agrega `TELEGRAM_BOT_TOKEN` y
    `TELEGRAM_CHAT_ID` con alcance **Functions** en Production. No subas esos

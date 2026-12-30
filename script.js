@@ -294,7 +294,8 @@ let tareas = [],
   version = 0,
   sesionActual = null,
   usuarios = [],
-  usuarioEditandoId = null;
+  usuarioEditandoId = null,
+  tareaAmpliando = null;
 const SIN_CONEXION =
   "No se pudo conectar con el servidor. Los cambios no se están guardando.";
 async function cargar(reportarError = true) {
@@ -435,6 +436,14 @@ function etiquetaVencimiento(t) {
       (vencida ? " · vencida" : cercana ? " · próxima" : ""),
   );
 }
+function etiquetaAmpliacion(t) {
+  if (!t.ultimaAmpliacion) return null;
+  return el(
+    "p",
+    "motivo",
+    `Vencimiento ampliado por ${t.ultimaAmpliacion.por} (${fecha(t.ultimaAmpliacion.fecha)}): ${t.ultimaAmpliacion.motivo}`,
+  );
+}
 function pintarInicio() {
   const pendientes = tareas
     .filter((t) => !t.hecha)
@@ -454,6 +463,8 @@ function pintarInicio() {
     );
     const vencimiento = etiquetaVencimiento(t);
     if (vencimiento) detalle.append(vencimiento);
+    const ampliacion = etiquetaAmpliacion(t);
+    if (ampliacion) detalle.append(ampliacion);
     li.append(icono(t.n), detalle);
     ol.append(li);
   }
@@ -480,6 +491,8 @@ function pintarInicio() {
     );
     const vencimiento = etiquetaVencimiento(t);
     if (vencimiento) detalle.append(vencimiento);
+    const ampliacion = etiquetaAmpliacion(t);
+    if (ampliacion) detalle.append(ampliacion);
     li.append(icono("hecha"), detalle);
     listaCompletadas.append(li);
   }
@@ -534,52 +547,49 @@ function pintar(vista) {
     );
     const vencimiento = etiquetaVencimiento(t);
     if (vencimiento) li.append(vencimiento);
-    const a = el("div", "acciones");
-    const esSupervisor = sesionActual.rol === "supervisor";
-    const g = el("div", "puntos");
-    g.setAttribute(
-      "aria-label",
-      esSupervisor
-        ? "Prioridad manual deshabilitada para supervisores"
-        : "Cambiar prioridad",
-    );
-    g.setAttribute("role", "group");
-    for (const n in NOMBRE) {
-      const b = boton(
-        ETIQUETA_PRIORIDAD[n],
-        () => {
-          if (esSupervisor || t.n === n) return;
-          cambiar("/" + t.id, "PATCH", {
-            n,
-            motivo: "Prioridad asignada manualmente.",
-          });
-        },
-        "",
-      );
-      b.disabled = esSupervisor;
-      if (esSupervisor)
-        b.title = "Los supervisores no pueden cambiar manualmente la prioridad.";
-      b.setAttribute("aria-pressed", t.n === n);
-      g.append(b);
-    }
-    a.append(g);
-    a.append(
-      boton(t.hecha ? "Reabrir" : "Marcar resuelta", () =>
-        cambiar("/" + t.id, "PATCH", { hecha: !t.hecha }),
-      ),
-      boton("Eliminar", async () => {
-        if (!(await cambiar("/" + t.id, "DELETE"))) return;
-        const v = $("aviso");
-        v.textContent = "Registro eliminado. ";
-        v.append(
-          boton("Deshacer", async () => {
-            if (await cambiar("/" + t.id + "/restaurar", "POST"))
-              v.textContent = "";
-          }),
+    const ampliacion = etiquetaAmpliacion(t);
+    if (ampliacion) li.append(ampliacion);
+    if (sesionActual.rol !== "supervisor") {
+      const a = el("div", "acciones");
+      const g = el("div", "puntos");
+      g.setAttribute("aria-label", "Cambiar prioridad");
+      g.setAttribute("role", "group");
+      for (const n in NOMBRE) {
+        const b = boton(
+          ETIQUETA_PRIORIDAD[n],
+          () => {
+            if (t.n === n) return;
+            cambiar("/" + t.id, "PATCH", {
+              n,
+              motivo: "Prioridad asignada manualmente.",
+            });
+          },
+          "",
         );
-      }),
-    );
-    li.append(a, icono(t.hecha ? "hecha" : t.n));
+        b.setAttribute("aria-pressed", t.n === n);
+        g.append(b);
+      }
+      a.append(
+        g,
+        boton("Ampliar vencimiento", () => abrirDialogoAmpliacion(t)),
+        boton(t.hecha ? "Reabrir" : "Marcar resuelta", () =>
+          cambiar("/" + t.id, "PATCH", { hecha: !t.hecha }),
+        ),
+        boton("Eliminar", async () => {
+          if (!(await cambiar("/" + t.id, "DELETE"))) return;
+          const v = $("aviso");
+          v.textContent = "Registro eliminado. ";
+          v.append(
+            boton("Deshacer", async () => {
+              if (await cambiar("/" + t.id + "/restaurar", "POST"))
+                v.textContent = "";
+            }),
+          );
+        }),
+      );
+      li.append(a);
+    }
+    li.append(icono(t.hecha ? "hecha" : t.n));
     ul.append(li);
   }
 }
@@ -644,6 +654,17 @@ const fecha = (ms) =>
         hourCycle: "h23",
       })
     : "sin dato";
+function abrirDialogoAmpliacion(tarea) {
+  tareaAmpliando = tarea;
+  $("vencimientoActual").textContent = tarea.vencimiento
+    ? "Vencimiento actual: " + fecha(tarea.vencimiento)
+    : "Esta tarea no tiene vencimiento asignado; indica uno nuevo.";
+  $("nuevoVencimiento").value = "";
+  $("motivoAmpliacion").value = "";
+  $("dialogoAmpliacionAviso").textContent = "";
+  $("dialogoAmpliacion").showModal();
+  $("nuevoVencimiento").focus();
+}
 function corte(ahora) {
   const d = new Date(ahora);
   d.setUTCHours(19, 0, 0, 0);
@@ -683,6 +704,7 @@ function libro(lista) {
       "Fecha y hora de solución",
       "Fecha y hora de vencimiento",
       "Motivo de la prioridad",
+      "Última ampliación del vencimiento",
     ],
     ...lista.map((t) => [
       t.texto,
@@ -692,10 +714,13 @@ function libro(lista) {
       t.hecha ? serie(t.resuelta) : "",
       serie(t.vencimiento),
       t.motivo,
+      t.ultimaAmpliacion
+        ? `${t.ultimaAmpliacion.por} (${fecha(t.ultimaAmpliacion.fecha)}): ${t.ultimaAmpliacion.motivo}`
+        : "",
     ]),
   ];
   const h = XLSX.utils.aoa_to_sheet(filas);
-  h["!cols"] = [60, 22, 13, 28, 26, 28, 70].map((wch) => ({ wch }));
+  h["!cols"] = [60, 22, 13, 28, 26, 28, 70, 80].map((wch) => ({ wch }));
   h["!autofilter"] = { ref: h["!ref"] };
   const l = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(l, h, "Registro");
@@ -825,8 +850,8 @@ function pintarUsuarios() {
     const rolCelda = el("td");
     const nombresRol = {
       admin: "Administrador",
+      tecnico: "Técnico",
       supervisor: "Supervisor",
-      usuario: "Usuario",
     };
     rolCelda.append(
       el(
@@ -870,7 +895,7 @@ function abrirDialogoUsuario(usuario = null) {
   $("usuarioPasswordAyuda").textContent = usuario
     ? "Déjala vacía para conservar la contraseña actual."
     : "Usa de 12 a 128 caracteres.";
-  $("usuarioRol").value = usuario ? usuario.rol : "usuario";
+  $("usuarioRol").value = usuario ? usuario.rol : "tecnico";
   $("guardarUsuario").textContent = usuario ? "Guardar cambios" : "Crear usuario";
   $("dialogoUsuarioAviso").textContent = "";
   $("dialogoUsuario").showModal();
@@ -917,6 +942,12 @@ async function mostrarAplicacion(usuario) {
   sesionActual = usuario;
   reloj();
   $("usuarioActual").textContent = usuario.email;
+  const esSupervisor = usuario.rol === "supervisor";
+  $("vencimiento").required = esSupervisor;
+  $("vencimiento").parentElement.querySelector("label").textContent =
+    esSupervisor
+      ? "Fecha y hora de vencimiento (obligatoria)"
+      : "Fecha y hora de vencimiento (opcional)";
   $("exportaciones").hidden = usuario.rol === "supervisor";
   $("tabInicio").hidden = usuario.rol !== "admin";
   $("tabUsuarios").hidden = usuario.rol !== "admin";
@@ -968,6 +999,10 @@ $("buscarUsuario").oninput = pintarUsuarios;
 $("filtrarRol").onchange = pintarUsuarios;
 $("nuevoUsuario").onclick = () => abrirDialogoUsuario();
 $("cancelarUsuario").onclick = () => $("dialogoUsuario").close();
+$("cancelarAmpliacion").onclick = () => {
+  tareaAmpliando = null;
+  $("dialogoAmpliacion").close();
+};
 $("formUsuario").onsubmit = async (e) => {
   e.preventDefault();
   $("dialogoUsuarioAviso").textContent = "";
@@ -1002,6 +1037,34 @@ $("formUsuario").onsubmit = async (e) => {
   } catch (error) {
     $("dialogoUsuarioAviso").textContent = error.message;
     notificarError(error.message);
+  }
+};
+$("formaAmpliacion").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!tareaAmpliando) return;
+  $("dialogoAmpliacionAviso").textContent = "";
+  const nuevoVencimiento = new Date($("nuevoVencimiento").value).getTime();
+  if (
+    !Number.isFinite(nuevoVencimiento) ||
+    nuevoVencimiento <= Date.now() ||
+    (tareaAmpliando.vencimiento &&
+      nuevoVencimiento <= tareaAmpliando.vencimiento)
+  ) {
+    $("dialogoAmpliacionAviso").textContent =
+      "El nuevo vencimiento debe ser futuro y posterior al vencimiento actual.";
+    return;
+  }
+  const guardada = await cambiar(
+    "/" + tareaAmpliando.id + "/ampliar",
+    "POST",
+    {
+      vencimiento: new Date(nuevoVencimiento).toISOString(),
+      motivo: $("motivoAmpliacion").value.trim(),
+    },
+  );
+  if (guardada) {
+    $("dialogoAmpliacion").close();
+    tareaAmpliando = null;
   }
 };
 

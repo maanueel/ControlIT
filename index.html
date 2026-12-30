@@ -133,7 +133,7 @@
     <select id="filtrarRol">
       <option value="">Todos los roles</option>
       <option value="admin">Administradores</option>
-      <option value="usuario">Usuarios</option>
+      <option value="tecnico">Técnicos</option>
       <option value="supervisor">Supervisores</option>
     </select>
     <p id="usuariosResumen" aria-live="polite"></p>
@@ -170,7 +170,7 @@
     <small id="usuarioPasswordAyuda" class="campo-ayuda"></small>
     <label for="usuarioRol">Rol de acceso</label>
     <select id="usuarioRol">
-      <option value="usuario">Usuario</option>
+      <option value="tecnico">Técnico</option>
       <option value="supervisor">Supervisor</option>
       <option value="admin">Administrador</option>
     </select>
@@ -178,6 +178,22 @@
     <div class="dialogo-acciones">
       <button class="boton-secundario" id="cancelarUsuario" type="button">Cancelar</button>
       <button class="principal" id="guardarUsuario" type="submit">Crear usuario</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="dialogo-usuario" id="dialogoAmpliacion" aria-labelledby="dialogoAmpliacionTitulo">
+  <form id="formaAmpliacion" class="form-usuario">
+    <p class="sobrelinea">SEGUIMIENTO DE TAREA</p>
+    <h2 id="dialogoAmpliacionTitulo">Ampliar vencimiento</h2>
+    <p class="usuarios-descripcion" id="vencimientoActual"></p>
+    <label for="nuevoVencimiento">Nuevo vencimiento</label>
+    <input id="nuevoVencimiento" type="datetime-local" required>
+    <label for="motivoAmpliacion">Explicación de la ampliación</label>
+    <textarea id="motivoAmpliacion" maxlength="2000" required></textarea>
+    <p id="dialogoAmpliacionAviso" class="aviso" aria-live="polite"></p>
+    <div class="dialogo-acciones">
+      <button class="boton-secundario" id="cancelarAmpliacion" type="button">Cancelar</button>
+      <button class="principal" type="submit">Guardar ampliación</button>
     </div>
   </form>
 </dialog>

@@ -1,0 +1,73 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const {
+  ROLES,
+  ampliacionValida,
+  motivoAmpliacionValido,
+  puedeGestionarTareas,
+  vencimientoSupervisorValido,
+} = require("../task-rules");
+
+const AHORA = Date.parse("2026-12-30T18:00:00.000Z");
+
+test("solo administrador, técnico y supervisor son roles válidos", () => {
+  assert.deepEqual(ROLES, ["admin", "tecnico", "supervisor"]);
+  assert.equal(ROLES.includes("usuario"), false);
+});
+
+test("supervisor solo gestiona nuevas solicitudes con vencimiento futuro", () => {
+  assert.equal(puedeGestionarTareas("admin"), true);
+  assert.equal(puedeGestionarTareas("tecnico"), true);
+  assert.equal(puedeGestionarTareas("supervisor"), false);
+  assert.equal(
+    vencimientoSupervisorValido(
+      "supervisor",
+      "2026-12-30T20:00:00.000Z",
+      AHORA,
+    ),
+    true,
+  );
+  assert.equal(vencimientoSupervisorValido("supervisor", null, AHORA), false);
+  assert.equal(
+    vencimientoSupervisorValido(
+      "supervisor",
+      "2026-12-30T17:00:00.000Z",
+      AHORA,
+    ),
+    false,
+  );
+});
+
+test("la ampliación requiere fecha futura posterior a la anterior", () => {
+  assert.equal(motivoAmpliacionValido("Atender una dependencia externa."), true);
+  assert.equal(motivoAmpliacionValido("   "), false);
+  assert.equal(motivoAmpliacionValido("x".repeat(2001)), false);
+  assert.equal(
+    ampliacionValida(
+      "2026-12-30T20:00:00.000Z",
+      "2026-12-30T19:00:00.000Z",
+      AHORA,
+    ),
+    true,
+  );
+  assert.equal(
+    ampliacionValida("2026-12-30T20:00:00.000Z", null, AHORA),
+    true,
+  );
+  assert.equal(
+    ampliacionValida(
+      "2026-12-30T19:00:00.000Z",
+      "2026-12-30T19:00:00.000Z",
+      AHORA,
+    ),
+    false,
+  );
+  assert.equal(
+    ampliacionValida(
+      "2026-12-30T17:00:00.000Z",
+      "2026-12-30T16:00:00.000Z",
+      AHORA,
+    ),
+    false,
+  );
+});

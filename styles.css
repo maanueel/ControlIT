@@ -565,7 +565,8 @@ li p {
 .usuarios-herramientas input,
 .usuarios-herramientas select,
 .form-usuario input,
-.form-usuario select {
+.form-usuario select,
+.form-usuario textarea {
   width: 100%;
   min-height: 42px;
   padding: 9px 11px;
@@ -752,6 +753,10 @@ li p {
 }
 .form-usuario h2 {
   margin-bottom: -5px;
+}
+.form-usuario textarea {
+  min-height: 100px;
+  resize: vertical;
 }
 .form-usuario label {
   margin: 7px 0 -5px;

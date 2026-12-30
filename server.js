@@ -9,6 +9,13 @@ const {
 const { promisify } = require("node:util");
 const express = require("express");
 const { Pool } = require("pg");
+const {
+  ROLES,
+  ampliacionValida,
+  motivoAmpliacionValido,
+  puedeGestionarTareas,
+  vencimientoSupervisorValido,
+} = require("./task-rules");
 
 const scrypt = promisify(scryptCallback);
 const pool = new Pool({
@@ -127,6 +134,16 @@ async function autenticar(req, res, next) {
 function soloAdmin(req, res, next) {
   if (req.usuario.rol !== "admin") {
     res.status(403).json({ error: "Se requiere una cuenta administradora." });
+    return;
+  }
+  next();
+}
+
+function soloAdminOTecnico(req, res, next) {
+  if (!puedeGestionarTareas(req.usuario.rol)) {
+    res.status(403).json({
+      error: "El rol supervisor solo puede registrar nuevas solicitudes.",
+    });
     return;
   }
   next();
@@ -317,13 +334,13 @@ app.get("/api/auth/users", autenticar, soloAdmin, async (req, res, next) => {
 });
 
 app.post("/api/auth/users", autenticar, soloAdmin, async (req, res, next) => {
-  const { email, password, rol = "usuario" } = req.body ?? {};
+  const { email, password, rol = "tecnico" } = req.body ?? {};
   if (
     !emailValido(email) ||
     typeof password !== "string" ||
     password.length < 12 ||
     password.length > 128 ||
-    !["admin", "usuario", "supervisor"].includes(rol)
+    !ROLES.includes(rol)
   )
     return res.status(400).json({
       error:
@@ -353,8 +370,7 @@ app.patch(
         (typeof password !== "string" ||
           password.length < 12 ||
           password.length > 128)) ||
-      (rol !== undefined &&
-        !["admin", "usuario", "supervisor"].includes(rol)) ||
+      (rol !== undefined && !ROLES.includes(rol)) ||
       (email === undefined && password === undefined && rol === undefined)
     )
       return res.status(400).json({ error: "Datos de usuario no válidos." });
@@ -491,6 +507,19 @@ function corte(ahora = Date.now()) {
   return d;
 }
 
+const SELECCION_TAREAS = `SELECT t.*,
+  ampliacion.motivo AS ultima_ampliacion_motivo,
+  ampliacion.usuario_email AS ultima_ampliacion_por,
+  ampliacion.creada AS ultima_ampliacion_fecha
+  FROM tareas t
+  LEFT JOIN LATERAL (
+    SELECT motivo, usuario_email, creada
+      FROM tarea_extensiones
+     WHERE tarea_id = t.id
+     ORDER BY creada DESC, id DESC
+     LIMIT 1
+  ) ampliacion ON true`;
+
 const aTarea = (f) => {
   const ahora = Date.now();
   const escalada = !f.hecha && ahora - new Date(f.creada).getTime() > 864e5;
@@ -525,6 +554,13 @@ const aTarea = (f) => {
     escalada,
     vencimientoCercano,
     resuelta: f.resuelta ? new Date(f.resuelta).getTime() : null,
+    ultimaAmpliacion: f.ultima_ampliacion_motivo
+      ? {
+          motivo: f.ultima_ampliacion_motivo,
+          por: f.ultima_ampliacion_por,
+          fecha: new Date(f.ultima_ampliacion_fecha).getTime(),
+        }
+      : null,
   };
 };
 
@@ -539,14 +575,16 @@ app.use("/api/tareas", autenticar);
 
 app.get("/api/tareas", async (req, res) => {
   const r = await pool.query(
-    "SELECT * FROM tareas WHERE eliminada IS NULL AND (creada >= $1 OR hecha = false) ORDER BY creada, id",
+    `${SELECCION_TAREAS}
+     WHERE t.eliminada IS NULL AND (t.creada >= $1 OR t.hecha = false)
+     ORDER BY t.creada, t.id`,
     [corte()],
   );
   res.json(r.rows.map(aTarea));
 });
 
 // Último ciclo anterior que tenga registros.
-app.get("/api/tareas/anterior", async (req, res) => {
+app.get("/api/tareas/anterior", soloAdminOTecnico, async (req, res) => {
   const actual = corte();
   const ultima = await pool.query(
     "SELECT max(creada) AS creada FROM tareas WHERE eliminada IS NULL AND creada < $1",
@@ -557,7 +595,9 @@ app.get("/api/tareas/anterior", async (req, res) => {
   const desde = corte(creada.getTime());
   const hasta = new Date(desde.getTime() + 864e5);
   const r = await pool.query(
-    "SELECT * FROM tareas WHERE eliminada IS NULL AND creada >= $1 AND creada < $2 ORDER BY creada, id",
+    `${SELECCION_TAREAS}
+     WHERE t.eliminada IS NULL AND t.creada >= $1 AND t.creada < $2
+     ORDER BY t.creada, t.id`,
     [desde, hasta],
   );
   res.json(r.rows.map(aTarea));
@@ -565,6 +605,10 @@ app.get("/api/tareas/anterior", async (req, res) => {
 
 app.post("/api/tareas", async (req, res) => {
   const { texto, n, motivo, vencimiento = null } = req.body ?? {};
+  if (!vencimientoSupervisorValido(req.usuario.rol, vencimiento))
+    return res.status(400).json({
+      error: "El supervisor debe indicar un vencimiento futuro para la solicitud.",
+    });
   if (
     !textoValido(texto, 400) ||
     !NIVELES.includes(n) ||
@@ -591,6 +635,10 @@ const responder = (res, r) =>
 
 // Cambia la prioridad manual o el estado de una tarea.
 app.patch("/api/tareas/:id", async (req, res) => {
+  if (req.usuario.rol === "supervisor")
+    return res.status(403).json({
+      error: "El rol supervisor solo puede registrar nuevas solicitudes.",
+    });
   const { n, motivo, hecha, vencimiento } = req.body ?? {};
   const cambiaPrioridad = n !== undefined || motivo !== undefined;
   if (vencimiento !== undefined)
@@ -607,10 +655,6 @@ app.patch("/api/tareas/:id", async (req, res) => {
         [req.params.id, hecha],
       ),
     );
-  if (cambiaPrioridad && req.usuario.rol === "supervisor")
-    return res.status(403).json({
-      error: "El rol supervisor no puede cambiar manualmente la prioridad.",
-    });
   if (
     !cambiaPrioridad ||
     !NIVELES.includes(n) ||
@@ -626,8 +670,94 @@ app.patch("/api/tareas/:id", async (req, res) => {
   );
 });
 
+app.post(
+  "/api/tareas/:id/ampliar",
+  soloAdminOTecnico,
+  async (req, res, next) => {
+    const { vencimiento, motivo } = req.body ?? {};
+    if (
+      !fechaHoraValida(vencimiento) ||
+      !vencimiento ||
+      !motivoAmpliacionValido(motivo)
+    )
+      return res.status(400).json({
+        error: "Indica un vencimiento nuevo y una explicación de hasta 2000 caracteres.",
+      });
+    if (!ampliacionValida(vencimiento, null))
+      return res.status(400).json({
+        error: "El nuevo vencimiento debe estar en el futuro.",
+      });
+
+    const nuevoVencimiento = new Date(vencimiento);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const actual = await client.query(
+        `SELECT id, hecha, vence_en
+           FROM tareas
+          WHERE id = $1 AND eliminada IS NULL
+          FOR UPDATE`,
+        [req.params.id],
+      );
+      if (!actual.rowCount) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "La tarea no existe." });
+      }
+      const tarea = actual.rows[0];
+      if (tarea.hecha) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({
+          error: "No se puede ampliar el vencimiento de una tarea resuelta.",
+        });
+      }
+      if (!ampliacionValida(vencimiento, tarea.vence_en)) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({
+          error: "El nuevo vencimiento debe ser posterior al vencimiento actual.",
+        });
+      }
+
+      const actualizada = await client.query(
+        `UPDATE tareas
+            SET vence_en = $2
+          WHERE id = $1
+          RETURNING *`,
+        [req.params.id, nuevoVencimiento],
+      );
+      const ampliacion = await client.query(
+        `INSERT INTO tarea_extensiones
+           (tarea_id, usuario_id, usuario_email, vence_anterior, vence_nuevo, motivo)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING creada`,
+        [
+          req.params.id,
+          req.usuario.id,
+          req.usuario.email,
+          tarea.vence_en,
+          nuevoVencimiento,
+          motivo.trim(),
+        ],
+      );
+      await client.query("COMMIT");
+      res.json({
+        ...aTarea(actualizada.rows[0]),
+        ultimaAmpliacion: {
+          motivo: motivo.trim(),
+          por: req.usuario.email,
+          fecha: new Date(ampliacion.rows[0].creada).getTime(),
+        },
+      });
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => {});
+      next(e);
+    } finally {
+      client.release();
+    }
+  },
+);
+
 // El borrado es lógico para poder deshacerlo.
-app.delete("/api/tareas/:id", async (req, res) => {
+app.delete("/api/tareas/:id", soloAdminOTecnico, async (req, res) => {
   responder(
     res,
     await pool.query(
@@ -637,15 +767,19 @@ app.delete("/api/tareas/:id", async (req, res) => {
   );
 });
 
-app.post("/api/tareas/:id/restaurar", async (req, res) => {
-  responder(
-    res,
-    await pool.query(
-      "UPDATE tareas SET eliminada = NULL WHERE id = $1 RETURNING *",
-      [req.params.id],
-    ),
-  );
-});
+app.post(
+  "/api/tareas/:id/restaurar",
+  soloAdminOTecnico,
+  async (req, res) => {
+    responder(
+      res,
+      await pool.query(
+        "UPDATE tareas SET eliminada = NULL WHERE id = $1 RETURNING *",
+        [req.params.id],
+      ),
+    );
+  },
+);
 
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);

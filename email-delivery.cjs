@@ -1,5 +1,3 @@
-const nodemailer = require("nodemailer");
-
 const NOMBRE_PRIORIDAD = {
   rojo: "Crítica",
   amarillo: "Prioritaria",
@@ -16,7 +14,9 @@ function errorConfiguracion(mensaje) {
   return error;
 }
 
-function crearTransportador() {
+function crearTransportador(nodemailer) {
+  if (typeof nodemailer?.createTransport !== "function")
+    throw new Error("No se cargó el módulo de correo SMTP.");
   const host = obtenerVariable("SMTP_HOST");
   const puertoTexto = obtenerVariable("SMTP_PORT");
   const usuario = obtenerVariable("SMTP_USER");
@@ -67,10 +67,10 @@ function crearTransportador() {
   };
 }
 
-async function enviarCorreoTarea(notificacion) {
+async function enviarCorreoTarea(notificacion, nodemailer) {
   const prioridad = NOMBRE_PRIORIDAD[notificacion.prioridad];
   if (!prioridad) throw new Error("La prioridad del correo no es válida.");
-  const { transportador, remitente } = crearTransportador();
+  const { transportador, remitente } = crearTransportador(nodemailer);
 
   try {
     const completada = new Intl.DateTimeFormat("es", {
@@ -110,8 +110,10 @@ function codigoErrorSeguro(error) {
 async function entregarNotificacionPendiente(
   client,
   notificacionId,
-  enviarCorreo = enviarCorreoTarea,
+  enviarCorreo,
 ) {
+  if (typeof enviarCorreo !== "function")
+    throw new TypeError("Falta la función de entrega de correo.");
   const resultado = await client.query(
     `SELECT id, destinatario, tarea_texto, prioridad, completada_en
        FROM email_notificaciones

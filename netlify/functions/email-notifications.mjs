@@ -1,9 +1,14 @@
 import pg from "pg";
+import nodemailer from "nodemailer";
 import emailDelivery from "../../email-delivery.cjs";
 import { normalizeDatabaseUrl } from "./telegram-alerts.mjs";
 
 const { Pool } = pg;
 const { entregarNotificacionPendiente } = emailDelivery;
+const entregarCorreo = (client, id) =>
+  entregarNotificacionPendiente(client, id, (notificacion) =>
+    emailDelivery.enviarCorreoTarea(notificacion, nodemailer),
+  );
 
 function getEnv(nombre) {
   const valor = globalThis.Netlify?.env?.get(nombre);
@@ -24,7 +29,7 @@ function resumenErrorSeguro(error) {
 
 export async function procesarCorreosPendientes({
   client,
-  entregar = entregarNotificacionPendiente,
+  entregar = entregarCorreo,
   logger = console,
 }) {
   const pendientes = await client.query(

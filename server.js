@@ -323,7 +323,7 @@ app.post("/api/auth/users", autenticar, soloAdmin, async (req, res, next) => {
     typeof password !== "string" ||
     password.length < 12 ||
     password.length > 128 ||
-    !["admin", "usuario"].includes(rol)
+    !["admin", "usuario", "supervisor"].includes(rol)
   )
     return res.status(400).json({
       error:
@@ -353,7 +353,8 @@ app.patch(
         (typeof password !== "string" ||
           password.length < 12 ||
           password.length > 128)) ||
-      (rol !== undefined && !["admin", "usuario"].includes(rol)) ||
+      (rol !== undefined &&
+        !["admin", "usuario", "supervisor"].includes(rol)) ||
       (email === undefined && password === undefined && rol === undefined)
     )
       return res.status(400).json({ error: "Datos de usuario no válidos." });
@@ -490,26 +491,55 @@ function corte(ahora = Date.now()) {
   return d;
 }
 
-const aTarea = (f) => ({
-  id: f.id,
-  texto: f.texto,
-  n: f.n,
-  motivo: f.motivo,
-  hecha: f.hecha,
-  creada: f.creada.getTime(),
-  ocurrio: f.ocurrio.getTime(),
-  resuelta: f.resuelta ? f.resuelta.getTime() : null,
-});
+const aTarea = (f) => {
+  const ahora = Date.now();
+  const escalada = !f.hecha && ahora - new Date(f.creada).getTime() > 864e5;
+  const vencimientoCercano =
+    !f.hecha &&
+    Boolean(f.vence_en) &&
+    new Date(f.vence_en).getTime() - ahora <= 3 * 60 * 60 * 1000;
+  const elevacionPorVencimiento = vencimientoCercano && f.n === "verde";
+  const n = escalada
+    ? "rojo"
+    : elevacionPorVencimiento
+      ? "amarillo"
+      : f.n;
+  const motivo = [
+    escalada &&
+      "Prioridad elevada automáticamente a crítica por más de 24 horas en cola.",
+    elevacionPorVencimiento &&
+      "Prioridad elevada automáticamente a prioritaria porque el vencimiento está a tres horas o menos.",
+    f.motivo,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return {
+    id: f.id,
+    texto: f.texto,
+    n,
+    motivo,
+    hecha: f.hecha,
+    creada: new Date(f.creada).getTime(),
+    ocurrio: new Date(f.ocurrio).getTime(),
+    vencimiento: f.vence_en ? new Date(f.vence_en).getTime() : null,
+    escalada,
+    vencimientoCercano,
+    resuelta: f.resuelta ? new Date(f.resuelta).getTime() : null,
+  };
+};
 
 const NIVELES = ["rojo", "amarillo", "verde"];
 const textoValido = (x, max) =>
   typeof x === "string" && x.trim() !== "" && x.length <= max;
+const fechaHoraValida = (valor) =>
+  valor === null ||
+  (typeof valor === "string" && Number.isFinite(Date.parse(valor)));
 
 app.use("/api/tareas", autenticar);
 
 app.get("/api/tareas", async (req, res) => {
   const r = await pool.query(
-    "SELECT * FROM tareas WHERE eliminada IS NULL AND creada >= $1 ORDER BY creada, id",
+    "SELECT * FROM tareas WHERE eliminada IS NULL AND (creada >= $1 OR hecha = false) ORDER BY creada, id",
     [corte()],
   );
   res.json(r.rows.map(aTarea));
@@ -534,16 +564,17 @@ app.get("/api/tareas/anterior", async (req, res) => {
 });
 
 app.post("/api/tareas", async (req, res) => {
-  const { texto, n, motivo } = req.body ?? {};
+  const { texto, n, motivo, vencimiento = null } = req.body ?? {};
   if (
     !textoValido(texto, 400) ||
     !NIVELES.includes(n) ||
-    !textoValido(motivo, 2000)
+    !textoValido(motivo, 2000) ||
+    !fechaHoraValida(vencimiento)
   )
     return res.status(400).json({ error: "Datos de la tarea no válidos." });
   const r = await pool.query(
-    "INSERT INTO tareas (texto, n, motivo) VALUES ($1, $2, $3) RETURNING *",
-    [texto.trim(), n, motivo],
+    "INSERT INTO tareas (texto, n, motivo, vence_en) VALUES ($1, $2, $3, $4) RETURNING *",
+    [texto.trim(), n, motivo, vencimiento],
   );
   res.status(201).json(aTarea(r.rows[0]));
 });
@@ -558,9 +589,16 @@ const responder = (res, r) =>
     ? res.json(aTarea(r.rows[0]))
     : res.status(404).json({ error: "La tarea no existe." });
 
-// Cambia la prioridad ({ n, motivo }) o el estado ({ hecha }).
+// Cambia la prioridad manual o el estado de una tarea.
 app.patch("/api/tareas/:id", async (req, res) => {
-  const { n, motivo, hecha } = req.body ?? {};
+  const { n, motivo, hecha, vencimiento } = req.body ?? {};
+  const cambiaPrioridad = n !== undefined || motivo !== undefined;
+  if (vencimiento !== undefined)
+    return res.status(400).json({
+      error: "El vencimiento solo se puede definir al registrar la tarea.",
+    });
+  if (typeof hecha === "boolean" && cambiaPrioridad)
+    return res.status(400).json({ error: "Cambio no válido." });
   if (typeof hecha === "boolean")
     return responder(
       res,
@@ -569,9 +607,17 @@ app.patch("/api/tareas/:id", async (req, res) => {
         [req.params.id, hecha],
       ),
     );
-  if (!NIVELES.includes(n) || !textoValido(motivo, 2000))
+  if (cambiaPrioridad && req.usuario.rol === "supervisor")
+    return res.status(403).json({
+      error: "El rol supervisor no puede cambiar manualmente la prioridad.",
+    });
+  if (
+    !cambiaPrioridad ||
+    !NIVELES.includes(n) ||
+    !textoValido(motivo, 2000)
+  )
     return res.status(400).json({ error: "Cambio no válido." });
-  responder(
+  return responder(
     res,
     await pool.query(
       "UPDATE tareas SET n = $2, motivo = $3 WHERE id = $1 AND eliminada IS NULL RETURNING *",

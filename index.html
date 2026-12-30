@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Control de prioridades de TI</title>
-<meta name="claude:search" content="Lista de pendientes de soporte IT en formato semáforo. Se escribe la tarea en español y la página calcula la prioridad roja, amarilla o verde y explica el motivo. Permite filtrar, corregir el color y marcar tareas resueltas.">
+<meta name="claude:search" content="Lista de pendientes de soporte IT en formato semáforo. Se escribe la tarea en español y la página calcula la prioridad crítica, prioritaria o programada y explica el motivo. Permite filtrar, corregir el nivel y marcar tareas resueltas.">
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600;700&family=Source+Sans+3:wght@400;500;600&display=swap" rel="stylesheet">
 
 <link rel="stylesheet" href="styles.css">
@@ -38,28 +38,57 @@
 </main>
 
 <main class="hoja" id="app" hidden>
-<div class="sesion-barra">
-  <span>Sesión: <strong id="usuarioActual"></strong></span>
-  <button class="enlace" id="cerrarSesion" type="button">Cerrar sesión</button>
-</div>
-<h1>Control de prioridades de TI<span id="hoy"></span></h1>
-<p class="intro">Registre cada solicitud o incidencia y el sistema sugerirá su nivel de prioridad.</p>
+<header class="cabecera">
+  <div>
+    <h1>Control de prioridades de TI</h1>
+    <span id="hoy"></span>
+  </div>
+  <div class="sesion-barra">
+    <span>Sesión: <strong id="usuarioActual"></strong></span>
+    <button class="enlace" id="cerrarSesion" type="button">Cerrar sesión</button>
+  </div>
+</header>
 <nav class="app-nav" aria-label="Secciones de la aplicación">
+  <button class="nav-item" id="tabInicio" type="button" aria-current="false" hidden>
+    <span class="nav-icon nav-icon-home" aria-hidden="true"></span>
+    <span class="nav-copy"><strong>Home</strong><small>Resumen general</small></span>
+    <span class="nav-arrow" aria-hidden="true">↗</span>
+  </button>
   <button class="nav-item" id="tabTareas" type="button" aria-current="page">
-    <span class="nav-icon" aria-hidden="true">01</span>
+    <span class="nav-icon" aria-hidden="true"></span>
     <span class="nav-copy"><strong>Prioridades</strong><small>Solicitudes y seguimiento</small></span>
     <span class="nav-arrow" aria-hidden="true">↗</span>
   </button>
   <button class="nav-item" id="tabUsuarios" type="button" aria-current="false" hidden>
-    <span class="nav-icon nav-icon-users" aria-hidden="true">02</span>
+    <span class="nav-icon nav-icon-users" aria-hidden="true"></span>
     <span class="nav-copy"><strong>Usuarios</strong><small>Directorio y permisos</small></span>
     <span class="nav-arrow" aria-hidden="true">↗</span>
   </button>
 </nav>
+<section class="vista-inicio" id="vistaInicio" aria-label="Home" hidden>
+  <article class="panel">
+    <h2>Estado de las actividades</h2>
+    <p class="panel-nota">Pendientes abiertos y tareas resueltas del ciclo actual</p>
+    <div class="grafica">
+      <svg id="pastel" viewBox="-102 -102 204 204" role="img"></svg>
+      <ul class="leyenda" id="leyenda"></ul>
+    </div>
+  </article>
+  <article class="panel">
+    <h2>Tareas pendientes</h2>
+    <p class="panel-nota">De la más crítica a la menos crítica</p>
+    <ol class="registro" id="registro"></ol>
+  </article>
+  <article class="panel">
+    <h2>Tareas completadas</h2>
+    <p class="panel-nota">Completadas durante el ciclo actual</p>
+    <ol class="registro" id="registroCompletadas"></ol>
+  </article>
+</section>
 <section class="vista-tareas" id="vistaTareas" aria-label="Prioridades">
 <aside class="poste">
   <div class="caja" role="group" aria-label="Filtrar por prioridad">
-    <button class="luz" data-n="rojo" aria-pressed="false"><b>0</b><span>Inmediata</span></button>
+    <button class="luz" data-n="rojo" aria-pressed="false"><b>0</b><span>Crítica</span></button>
     <button class="luz" data-n="amarillo" aria-pressed="false"><b>0</b><span>Prioritaria</span></button>
     <button class="luz" data-n="verde" aria-pressed="false"><b>0</b><span>Programada</span></button>
   </div>
@@ -67,10 +96,15 @@
   <p class="ayuda">Seleccione un nivel para filtrar. Selecciónelo de nuevo para ver todo.</p>
 </aside>
 <section class="contenido-tareas">
+<p class="panel-nota">Registre cada solicitud o incidencia y el sistema sugerirá su nivel de prioridad.</p>
 
 <form id="forma">
   <label for="nueva">Nueva solicitud o incidencia</label>
   <textarea id="nueva" maxlength="400" placeholder="Ejemplo: El servidor de correo está caído y nadie puede enviar mensajes"></textarea>
+  <div class="campo-vencimiento">
+    <label for="vencimiento">Fecha y hora de vencimiento (opcional)</label>
+    <input id="vencimiento" type="datetime-local">
+  </div>
   <div class="lectura" id="lectura" aria-live="polite">La evaluación aparecerá mientras escribe.</div>
   <button class="principal">Registrar</button>
 </form>
@@ -79,7 +113,6 @@
 <div class="aviso" id="aviso" aria-live="polite"></div>
 <p class="aviso" id="borrado" style="color:var(--suave)"></p>
 <ul id="lista"></ul>
-<p class="ayuda" id="nota" style="text-align:left">Los registros se guardan en la base de datos PostgreSQL.</p>
 </section>
 </section>
 <section class="vista-usuarios" id="vistaUsuarios" aria-labelledby="usuariosTitulo" hidden>
@@ -101,6 +134,7 @@
       <option value="">Todos los roles</option>
       <option value="admin">Administradores</option>
       <option value="usuario">Usuarios</option>
+      <option value="supervisor">Supervisores</option>
     </select>
     <p id="usuariosResumen" aria-live="polite"></p>
   </div>
@@ -137,6 +171,7 @@
     <label for="usuarioRol">Rol de acceso</label>
     <select id="usuarioRol">
       <option value="usuario">Usuario</option>
+      <option value="supervisor">Supervisor</option>
       <option value="admin">Administrador</option>
     </select>
     <p id="dialogoUsuarioAviso" class="aviso" aria-live="polite"></p>
@@ -148,7 +183,13 @@
 </dialog>
 </main>
 
-
+<dialog class="dialogo-error" id="dialogoError" aria-labelledby="tituloError">
+  <div class="dialogo-error-contenido">
+    <h2 id="tituloError">No se pudo completar</h2>
+    <p id="mensajeError" role="alert"></p>
+    <button class="principal" id="cerrarDialogoError" type="button">Entendido</button>
+  </div>
+</dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="script.js"></script>

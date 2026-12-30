@@ -22,7 +22,7 @@ const REGLAS = [
     "critico",
     2,
     "toca un sistema crítico",
-    /\b(servidor(es)?|base de datos|firewall|produccion|erp|facturacion|nomina|respaldos?|backup|copia de seguridad|correo|vpn|dominio|internet|red|pagos?|ventas)\b/,
+    /\b(servidor(es)?|base de datos|firewall|produccion|erp|facturacion|nomina|respaldos?|backup|copia de seguridad|correos?|vpn|dominio|internet|red|pagos?|ventas)\b/,
   ],
   [
     "alcance",
@@ -117,6 +117,21 @@ function clasificar(texto) {
       hallados.push(["compra", 0, "es una compra que requiere prioridad"]);
     }
   }
+  const responsablePrioritario =
+    /\b(supervis(?:or(?:es)?|ora?s?|ion(?:es)?)|lic\.?\s+(?:armas|juan manuel|jmdd)|licda\.?\s+(?:armas|juan manuel|jmdd)|licenciad[oa]\s+(?:armas|juan manuel|jmdd))\b/.test(
+      t,
+    );
+  const sistemaPrioritario = hay("critico") && !hay("calma");
+  if ((responsablePrioritario || sistemaPrioritario) && n === "verde") {
+    n = "amarillo";
+    hallados.push([
+      "prioridad-minima",
+      0,
+      responsablePrioritario
+        ? "involucra a un responsable prioritario"
+        : "involucra un sistema prioritario",
+    ]);
+  }
   const motivo = hallados.length
     ? hallados.map((h) => h[2] + (h[4] ? " («" + h[4] + "»)" : "")).join("; ")
     : "no se identificaron indicios de falla ni de urgencia";
@@ -124,17 +139,59 @@ function clasificar(texto) {
 }
 
 const NOMBRE = {
-    rojo: "Atención inmediata",
+    rojo: "Crítica",
     amarillo: "Atención prioritaria",
     verde: "Atención programada",
   },
-  ORDEN = { rojo: 0, amarillo: 1, verde: 2 };
+  ORDEN = { rojo: 0, amarillo: 1, verde: 2 },
+  ETIQUETA_PRIORIDAD = {
+    rojo: "Crítica",
+    amarillo: "Prioritaria",
+    verde: "Programada",
+  };
 const $ = (i) => document.getElementById(i),
   luces = [...document.querySelectorAll(".luz")];
+let ultimoErrorPopup = "",
+  falloCargaAvisado = false;
+function notificarError(mensaje) {
+  const dialogo = $("dialogoError");
+  const texto = String(mensaje || "Ocurrió un error inesperado.");
+  if (
+    !dialogo ||
+    !$("mensajeError") ||
+    typeof dialogo.showModal !== "function"
+  ) {
+    window.alert(texto);
+    return;
+  }
+  if (dialogo.open) {
+    if (ultimoErrorPopup !== texto) $("mensajeError").textContent = texto;
+    ultimoErrorPopup = texto;
+    return;
+  }
+  $("mensajeError").textContent = texto;
+  ultimoErrorPopup = texto;
+  dialogo.showModal();
+}
+const cerrarDialogoError = $("cerrarDialogoError");
+if (cerrarDialogoError)
+  cerrarDialogoError.onclick = () => $("dialogoError").close();
+window.addEventListener("error", (evento) => {
+  notificarError(evento.message || "Ocurrió un error inesperado en la aplicación.");
+});
+window.addEventListener("unhandledrejection", (evento) => {
+  const razon = evento.reason;
+  notificarError(
+    razon instanceof Error
+      ? razon.message
+      : String(razon || "Ocurrió un error inesperado en la aplicación."),
+  );
+});
 const leer = (k) => {
   try {
     return JSON.parse(localStorage.getItem(k));
   } catch (e) {
+    notificarError("No se pudo leer el borrador guardado en este dispositivo.");
     return null;
   }
 };
@@ -143,38 +200,90 @@ const guardar = (k, v) => {
     localStorage.setItem(k, JSON.stringify(v));
     return true;
   } catch (e) {
+    notificarError("No se pudo guardar el borrador en este dispositivo.");
     return false;
   }
 };
 // Las tareas viven en PostgreSQL; el navegador solo guarda el borrador.
-async function api(ruta, metodo = "GET", datos) {
-  const r = await fetch("/api/tareas" + ruta, {
-    method: metodo,
-    headers: datos ? { "Content-Type": "application/json" } : {},
-    body: datos ? JSON.stringify(datos) : undefined,
-  });
-  if (r.status === 401) {
-    mostrarAcceso("La sesión venció. Inicia sesión de nuevo.");
-    throw new Error("AUTH_REQUIRED");
-  }
-  if (!r.ok) throw new Error("HTTP " + r.status);
-  return r.json();
-}
-async function authRequest(ruta, metodo = "GET", datos) {
-  const r = await fetch("/api/auth" + ruta, {
-    method: metodo,
-    headers: datos ? { "Content-Type": "application/json" } : {},
-    body: datos ? JSON.stringify(datos) : undefined,
-  });
-  const contenido = r.status === 204 ? null : await r.json();
-  if (!r.ok) {
-    const error = new Error(contenido?.error || "No se pudo completar la solicitud.");
-    error.status = r.status;
+async function api(ruta, metodo = "GET", datos, reportarError = true) {
+  let r;
+  try {
+    r = await fetch("/api/tareas" + ruta, {
+      method: metodo,
+      headers: datos ? { "Content-Type": "application/json" } : {},
+      body: datos ? JSON.stringify(datos) : undefined,
+    });
+  } catch (e) {
+    const error = new Error(SIN_CONEXION);
+    if (reportarError) notificarError(error.message);
     throw error;
   }
+  if (r.status === 401) {
+    const mensaje = "La sesión venció. Inicia sesión de nuevo.";
+    mostrarAcceso(mensaje);
+    if (reportarError) notificarError(mensaje);
+    throw new Error(mensaje);
+  }
+  let contenido;
+  try {
+    contenido = r.status === 204 ? null : await r.json();
+  } catch (e) {
+    if (r.ok) {
+      const error = new Error("El servidor devolvió una respuesta no válida.");
+      if (reportarError) notificarError(error.message);
+      throw error;
+    }
+    contenido = null;
+  }
+  if (!r.ok) {
+    const error = new Error(
+      contenido?.error || `No se pudo completar la solicitud (HTTP ${r.status}).`,
+    );
+    error.status = r.status;
+    if (reportarError) notificarError(error.message);
+    throw error;
+  }
+  ultimoErrorPopup = "";
+  return contenido;
+}
+async function authRequest(ruta, metodo = "GET", datos) {
+  let r;
+  try {
+    r = await fetch("/api/auth" + ruta, {
+      method: metodo,
+      headers: datos ? { "Content-Type": "application/json" } : {},
+      body: datos ? JSON.stringify(datos) : undefined,
+    });
+  } catch (e) {
+    const error = new Error(SIN_CONEXION);
+    notificarError(error.message);
+    throw error;
+  }
+  let contenido;
+  try {
+    contenido = r.status === 204 ? null : await r.json();
+  } catch (e) {
+    if (r.ok) {
+      const error = new Error("El servidor devolvió una respuesta no válida.");
+      notificarError(error.message);
+      throw error;
+    }
+    contenido = null;
+  }
+  if (!r.ok) {
+    const error = new Error(
+      contenido?.error || `No se pudo completar la solicitud (HTTP ${r.status}).`,
+    );
+    error.status = r.status;
+    notificarError(error.message);
+    throw error;
+  }
+  ultimoErrorPopup = "";
   return contenido;
 }
 const reclasificar = (t) =>
+  t.escalada ||
+  t.vencimientoCercano ||
   t.motivo === "Prioridad asignada manualmente."
     ? t
     : { ...t, ...clasificar(t.texto) };
@@ -188,11 +297,14 @@ let tareas = [],
   usuarioEditandoId = null;
 const SIN_CONEXION =
   "No se pudo conectar con el servidor. Los cambios no se están guardando.";
-async function cargar() {
+async function cargar(reportarError = true) {
   const v = ++version;
   try {
-    const lista = (await api("")).map(reclasificar);
+    const lista = (await api("", "GET", undefined, reportarError)).map(
+      reclasificar,
+    );
     if (v !== version) return true;
+    falloCargaAvisado = false;
     if ($("aviso").textContent === SIN_CONEXION) $("aviso").textContent = "";
     const nueva = JSON.stringify(lista);
     if (nueva !== firma) {
@@ -202,7 +314,10 @@ async function cargar() {
     }
     return true;
   } catch (e) {
-    $("aviso").textContent = SIN_CONEXION;
+    $("aviso").textContent = e.message || SIN_CONEXION;
+    if (reportarError && !falloCargaAvisado)
+      notificarError(e.message || SIN_CONEXION);
+    falloCargaAvisado = true;
     return false;
   }
 }
@@ -211,8 +326,9 @@ async function cambiar(ruta, metodo, datos) {
   try {
     await api(ruta, metodo, datos);
   } catch (e) {
-    await cargar();
+    await cargar(false);
     $("aviso").textContent = "No se guardó el cambio. Vuelva a intentarlo.";
+    notificarError(e.message || $("aviso").textContent);
     return false;
   }
   await cargar();
@@ -230,7 +346,146 @@ function boton(txt, fn, cls = "enlace") {
   b.onclick = fn;
   return b;
 }
+// Iconos de fondo de las tarjetas (trazos SVG en una rejilla de 24×24).
+const ICONOS = {
+  rojo: "M12 3 2 21h20L12 3Zm0 7v5m0 3v.01",
+  amarillo: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3.5 2",
+  verde: "M4 5h16v16H4zM4 10h16M8 3v4m8-4v4",
+  hecha: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM7.5 12.5l3 3 6-6.5",
+};
+function svg(tag, atributos) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in atributos) e.setAttribute(k, atributos[k]);
+  return e;
+}
+function icono(nombre) {
+  const s = svg("svg", {
+    class: "marca",
+    viewBox: "0 0 24 24",
+    "aria-hidden": "true",
+  });
+  s.append(svg("path", { d: ICONOS[nombre] }));
+  return s;
+}
+function pintarPastel(hechas, pendientes) {
+  const total = hechas + pendientes;
+  const partes = [
+    ["completadas", "Completadas", hechas],
+    ["pendientes", "Pendientes", pendientes],
+  ].map(([clase, nombre, valor]) => ({
+    clase,
+    nombre,
+    valor,
+    pct: total ? Math.round((valor * 100) / total) : 0,
+  }));
+  const grafica = $("pastel"),
+    leyenda = $("leyenda");
+  grafica.textContent = "";
+  leyenda.textContent = "";
+  grafica.setAttribute(
+    "aria-label",
+    total
+      ? partes.map((p) => p.nombre + ": " + p.valor).join(", ")
+      : "Sin actividades registradas",
+  );
+  const punto = (f) =>
+    100 * Math.sin(2 * Math.PI * f) + " " + -100 * Math.cos(2 * Math.PI * f);
+  let inicio = 0;
+  for (const p of partes) {
+    if (p.valor) {
+      const fin = inicio + p.valor / total;
+      // Un arco de 360° no se dibuja: con una sola parte se usa un círculo.
+      const trozo =
+        p.valor === total
+          ? svg("circle", { r: 100 })
+          : svg("path", {
+              d: `M0 0 L${punto(inicio)} A100 100 0 ${fin - inicio > 0.5 ? 1 : 0} 1 ${punto(fin)} Z`,
+            });
+      trozo.setAttribute("class", p.clase);
+      const ayuda = svg("title", {});
+      ayuda.textContent = `${p.nombre}: ${p.valor} (${p.pct} %)`;
+      trozo.append(ayuda);
+      grafica.append(trozo);
+      inicio = fin;
+    }
+    const li = el("li");
+    li.append(
+      el("span", "muestra " + p.clase),
+      el("span", "", p.nombre),
+      el("strong", "", p.valor + " (" + p.pct + " %)"),
+    );
+    leyenda.append(li);
+  }
+  if (!total) grafica.append(svg("circle", { r: 100, class: "sin-datos" }));
+}
+function etiquetaVencimiento(t) {
+  if (!t.vencimiento) return el("p", "motivo", "Vencimiento: sin asignar");
+  const restante = t.vencimiento - Date.now();
+  const vencida = !t.hecha && restante < 0;
+  const cercana = !t.hecha && restante <= 3 * 60 * 60 * 1000;
+  return el(
+    "p",
+    vencida
+      ? "motivo vencimiento-vencido"
+      : cercana
+        ? "motivo vencimiento-proximo"
+        : "motivo",
+    "Vencimiento: " +
+      fecha(t.vencimiento) +
+      (vencida ? " · vencida" : cercana ? " · próxima" : ""),
+  );
+}
+function pintarInicio() {
+  const pendientes = tareas
+    .filter((t) => !t.hecha)
+    .sort((a, b) => ORDEN[a.n] - ORDEN[b.n] || a.creada - b.creada);
+  pintarPastel(tareas.length - pendientes.length, pendientes.length);
+  const ol = $("registro");
+  ol.textContent = "";
+  if (!pendientes.length)
+    ol.append(el("li", "vacio", "No hay tareas pendientes."));
+  for (const t of pendientes) {
+    const li = el("li");
+    li.dataset.n = t.n;
+    const detalle = el("div");
+    detalle.append(
+      el("p", "tarea", t.texto),
+      el("p", "motivo", NOMBRE[t.n] + " · " + fecha(t.ocurrio || t.creada)),
+    );
+    const vencimiento = etiquetaVencimiento(t);
+    if (vencimiento) detalle.append(vencimiento);
+    li.append(icono(t.n), detalle);
+    ol.append(li);
+  }
+  const completadas = tareas
+    .filter((t) => t.hecha)
+    .sort((a, b) => (b.resuelta || 0) - (a.resuelta || 0));
+  const listaCompletadas = $("registroCompletadas");
+  listaCompletadas.textContent = "";
+  if (!completadas.length)
+    listaCompletadas.append(
+      el("li", "vacio", "No hay tareas completadas en este ciclo."),
+    );
+  for (const t of completadas) {
+    const li = el("li");
+    li.dataset.n = t.n;
+    const detalle = el("div");
+    detalle.append(
+      el("p", "tarea", t.texto),
+      el(
+        "p",
+        "motivo",
+        NOMBRE[t.n] + " · Completada: " + fecha(t.resuelta),
+      ),
+    );
+    const vencimiento = etiquetaVencimiento(t);
+    if (vencimiento) detalle.append(vencimiento);
+    li.append(icono("hecha"), detalle);
+    listaCompletadas.append(li);
+  }
+}
 function pintar(vista) {
+  pintarInicio();
   for (const l of luces) {
     const n = l.dataset.n;
     l.querySelector("b").textContent = tareas.filter(
@@ -242,8 +497,8 @@ function pintar(vista) {
   const ul = $("lista");
   ul.textContent = "";
   const ver = tareas
-    .filter((t) => !filtro || t.n === filtro)
-    .sort((a, b) => a.hecha - b.hecha || ORDEN[a.n] - ORDEN[b.n]);
+    .filter((t) => !t.hecha && (!filtro || t.n === filtro))
+    .sort((a, b) => ORDEN[a.n] - ORDEN[b.n]);
   $("encabezado").textContent = filtro
     ? "Filtro: " + NOMBRE[filtro]
     : "Registro de pendientes";
@@ -253,7 +508,7 @@ function pintar(vista) {
         "li",
         "vacio",
         filtro
-          ? "No hay registros en este nivel."
+          ? "No hay pendientes en este nivel."
           : "No hay pendientes registrados.",
       ),
     );
@@ -277,27 +532,31 @@ function pintar(vista) {
         (t.hecha ? "Resuelta. " : NOMBRE[t.n] + ". ") + t.motivo,
       ),
     );
-    const a = el("div", "acciones"),
-      g = el("div", "puntos");
-    g.setAttribute("aria-label", "Cambiar prioridad");
-    g.setAttribute("role", "group");
-    for (const n in NOMBRE) {
-      const b = boton(
-        n[0].toUpperCase() + n.slice(1),
-        () => {
-          if (t.n !== n)
-            cambiar("/" + t.id, "PATCH", {
-              n,
-              motivo: "Prioridad asignada manualmente.",
-            });
-        },
-        "",
-      );
-      b.setAttribute("aria-pressed", t.n === n);
-      g.append(b);
+    const vencimiento = etiquetaVencimiento(t);
+    if (vencimiento) li.append(vencimiento);
+    const a = el("div", "acciones");
+    if (sesionActual.rol !== "supervisor") {
+      const g = el("div", "puntos");
+      g.setAttribute("aria-label", "Cambiar prioridad");
+      g.setAttribute("role", "group");
+      for (const n in NOMBRE) {
+        const b = boton(
+          ETIQUETA_PRIORIDAD[n],
+          () => {
+            if (t.n !== n)
+              cambiar("/" + t.id, "PATCH", {
+                n,
+                motivo: "Prioridad asignada manualmente.",
+              });
+          },
+          "",
+        );
+        b.setAttribute("aria-pressed", t.n === n);
+        g.append(b);
+      }
+      a.append(g);
     }
     a.append(
-      g,
       boton(t.hecha ? "Reabrir" : "Marcar resuelta", () =>
         cambiar("/" + t.id, "PATCH", { hecha: !t.hecha }),
       ),
@@ -313,7 +572,7 @@ function pintar(vista) {
         );
       }),
     );
-    li.append(a);
+    li.append(a, icono(t.hecha ? "hecha" : t.n));
     ul.append(li);
   }
 }
@@ -347,9 +606,17 @@ $("forma").onsubmit = async (e) => {
   if (registrando) return;
   registrando = true;
   filtro = null;
+  const vencimiento = $("vencimiento").value;
   // Si falla el guardado, el texto se conserva en el formulario.
-  if (await cambiar("", "POST", { texto: x, ...clasificar(x) })) {
+  if (
+    await cambiar("", "POST", {
+      texto: x,
+      ...clasificar(x),
+      vencimiento: vencimiento ? new Date(vencimiento).toISOString() : null,
+    })
+  ) {
     if ($("nueva").value.trim() === x) $("nueva").value = "";
+    $("vencimiento").value = "";
     previa();
   }
   registrando = false;
@@ -387,9 +654,9 @@ function reloj() {
   document.title =
     "Control de prioridades de TI, " + new Date().toLocaleDateString("es-GT");
   $("borrado").textContent =
-    "La lista se reinicia todos los días a las 19:00 UTC. Próximo reinicio: " +
+    "El ciclo cambia todos los días a las 19:00 UTC; las tareas pendientes de ciclos anteriores permanecen visibles. Próximo ciclo: " +
     fecha(corte(Date.now()) + 864e5) +
-    " (hora local). Los registros anteriores se conservan en la base de datos.";
+    " (hora local).";
 }
 const serie = (ms) =>
   ms
@@ -407,6 +674,7 @@ function libro(lista) {
       "Estado",
       "Fecha y hora en que ocurrió",
       "Fecha y hora de solución",
+      "Fecha y hora de vencimiento",
       "Motivo de la prioridad",
     ],
     ...lista.map((t) => [
@@ -415,11 +683,12 @@ function libro(lista) {
       t.hecha ? "Solucionada" : "Pendiente",
       serie(t.ocurrio || t.creada),
       t.hecha ? serie(t.resuelta) : "",
+      serie(t.vencimiento),
       t.motivo,
     ]),
   ];
   const h = XLSX.utils.aoa_to_sheet(filas);
-  h["!cols"] = [60, 22, 13, 28, 26, 70].map((wch) => ({ wch }));
+  h["!cols"] = [60, 22, 13, 28, 26, 28, 70].map((wch) => ({ wch }));
   h["!autofilter"] = { ref: h["!ref"] };
   const l = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(l, h, "Registro");
@@ -432,8 +701,10 @@ function exportar(lista, dia) {
     return;
   }
   if (typeof XLSX === "undefined") {
-    v.textContent =
+    const mensaje =
       "No se pudo cargar la librería de Excel. Verifique su conexión a internet.";
+    v.textContent = mensaje;
+    notificarError(mensaje);
     return;
   }
   try {
@@ -453,6 +724,7 @@ function exportar(lista, dia) {
     v.textContent = "Archivo Excel descargado: " + nombre;
   } catch (e) {
     v.textContent = "No se descargó el archivo. Vuelva a intentarlo.";
+    notificarError(e.message || v.textContent);
   }
 }
 $("exportar").onclick = async () => {
@@ -463,12 +735,13 @@ $("anterior").onclick = async () => {
     const a = (await api("/anterior")).map(reclasificar);
     exportar(a, a[0] ? a[0].creada : Date.now());
   } catch (e) {
-    $("aviso").textContent = SIN_CONEXION;
+    $("aviso").textContent = e.message || SIN_CONEXION;
+    notificarError(e.message || SIN_CONEXION);
   }
 };
 const revisar = () => {
   reloj();
-  cargar();
+  cargar(!falloCargaAvisado);
 };
 $("nueva").value = leer("semaforo-borrador") || "";
 previa();
@@ -493,6 +766,7 @@ async function cargarUsuarios() {
     pintarUsuarios();
   } catch (e) {
     $("usuariosAviso").textContent = e.message;
+    notificarError(e.message);
   }
 }
 function iniciales(email) {
@@ -540,11 +814,16 @@ function pintarUsuarios() {
     );
     cuenta.append(identidad);
     const rolCelda = el("td");
+    const nombresRol = {
+      admin: "Administrador",
+      supervisor: "Supervisor",
+      usuario: "Usuario",
+    };
     rolCelda.append(
       el(
         "span",
-        "insignia-rol" + (usuario.rol === "admin" ? " admin" : ""),
-        usuario.rol === "admin" ? "Administrador" : "Usuario",
+        "insignia-rol " + usuario.rol,
+        nombresRol[usuario.rol] || usuario.rol,
       ),
     );
     const fechaCelda = el("td", "", fechaUsuario(usuario.creado));
@@ -606,24 +885,33 @@ async function eliminarUsuario(usuario) {
     await cargarUsuarios();
   } catch (e) {
     $("usuariosAviso").textContent = e.message;
+    notificarError(e.message);
   }
 }
 function mostrarVista(nombre) {
-  const verUsuarios = nombre === "usuarios";
-  $("vistaTareas").hidden = verUsuarios;
-  $("vistaUsuarios").hidden = !verUsuarios;
-  $("tabTareas").setAttribute("aria-current", String(!verUsuarios));
-  $("tabUsuarios").setAttribute("aria-current", String(verUsuarios));
-  if (verUsuarios) cargarUsuarios();
+  for (const [vista, seccion, pestana] of [
+    ["inicio", "vistaInicio", "tabInicio"],
+    ["tareas", "vistaTareas", "tabTareas"],
+    ["usuarios", "vistaUsuarios", "tabUsuarios"],
+  ]) {
+    $(seccion).hidden = vista !== nombre;
+    $(pestana).setAttribute(
+      "aria-current",
+      vista === nombre ? "page" : "false",
+    );
+  }
+  if (nombre === "usuarios") cargarUsuarios();
 }
 async function mostrarAplicacion(usuario) {
   $("auth").hidden = true;
   $("app").hidden = false;
   sesionActual = usuario;
+  reloj();
   $("usuarioActual").textContent = usuario.email;
+  $("tabInicio").hidden = usuario.rol !== "admin";
   $("tabUsuarios").hidden = usuario.rol !== "admin";
   $("usuariosAviso").textContent = "";
-  mostrarVista("tareas");
+  mostrarVista(usuario.rol === "admin" ? "inicio" : "tareas");
   await cargar();
   await cargarUsuarios();
   if (!timerRevision) timerRevision = setInterval(revisar, 15000);
@@ -640,7 +928,9 @@ async function iniciarAcceso() {
       await mostrarAplicacion(estado.user);
     }
   } catch {
-    mostrarAcceso("No se pudo conectar con el servidor.");
+    const mensaje = "No se pudo conectar con el servidor.";
+    mostrarAcceso(mensaje);
+    notificarError(mensaje);
   }
 }
 
@@ -657,9 +947,11 @@ $("loginForm").onsubmit = async (e) => {
     await mostrarAplicacion(resultado.user);
   } catch (error) {
     $("authAviso").textContent = error.message;
+    notificarError(error.message);
   }
 };
 
+$("tabInicio").onclick = () => mostrarVista("inicio");
 $("tabTareas").onclick = () => mostrarVista("tareas");
 $("tabUsuarios").onclick = () => mostrarVista("usuarios");
 $("buscarUsuario").oninput = pintarUsuarios;
@@ -699,6 +991,7 @@ $("formUsuario").onsubmit = async (e) => {
     await cargarUsuarios();
   } catch (error) {
     $("dialogoUsuarioAviso").textContent = error.message;
+    notificarError(error.message);
   }
 };
 
@@ -717,6 +1010,7 @@ $("setupForm").onsubmit = async (e) => {
     await mostrarAplicacion(resultado.user);
   } catch (error) {
     $("authAviso").textContent = error.message;
+    notificarError(error.message);
   }
 };
 
@@ -726,6 +1020,7 @@ $("cerrarSesion").onclick = async () => {
     mostrarAcceso("Sesión cerrada.");
   } catch (error) {
     $("aviso").textContent = error.message;
+    notificarError(error.message);
   }
 };
 

@@ -14,12 +14,22 @@ Requiere Node.js 22 o superior y una base de datos PostgreSQL ya creada.
    Después, el administrador puede abrir «Usuarios» para consultar, crear,
    editar y eliminar cuentas y cambiar sus roles. El sistema protege la cuenta
    de la sesión actual y evita quitar o eliminar al último administrador.
+   El rol «Supervisor» puede administrar tareas y sus vencimientos, pero no
+   puede cambiar manualmente su prioridad.
 
 La página no funciona abriendo `index.html` directamente: necesita el servidor.
 
 ## Datos
 
-- La lista muestra el ciclo actual, que se reinicia a las 19:00 UTC.
+- El ciclo cambia a las 19:00 UTC. Las tareas pendientes permanecen visibles
+  entre ciclos; una tarea pendiente con más de 24 horas en cola sube
+  automáticamente a prioridad crítica. Las tareas resueltas no escalan.
+- Cuando faltan tres horas o menos para el vencimiento, una tarea pendiente
+  sube automáticamente a prioritaria, salvo que ya tenga prioridad crítica.
+- El dashboard muestra por separado las tareas pendientes y las completadas
+  durante el ciclo actual.
+- Al registrar una tarea se puede indicar manualmente una fecha y hora de
+  vencimiento. El vencimiento se muestra en el registro y en la exportación.
 - No se borra nada de la base: los ciclos anteriores quedan guardados y
   «Eliminar» solo marca la columna `eliminada`.
 - Las cuentas requieren contraseña de al menos 12 caracteres. Las tareas son

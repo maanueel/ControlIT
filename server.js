@@ -15,6 +15,7 @@ const {
   fechaLimitePurgadoValida,
   motivoAmpliacionValido,
   puedeGestionarTareas,
+  prioridadNotificable,
   vencimientoSupervisorValido,
 } = require("./task-rules");
 
@@ -663,8 +664,9 @@ app.post("/api/tareas", async (req, res) => {
   )
     return res.status(400).json({ error: "Datos de la tarea no válidos." });
   const r = await pool.query(
-    "INSERT INTO tareas (texto, n, motivo, vence_en) VALUES ($1, $2, $3, $4) RETURNING *",
-    [texto.trim(), n, motivo, vencimiento],
+    `INSERT INTO tareas (texto, n, motivo, vence_en, solicitante_email)
+     VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+    [texto.trim(), n, motivo, vencimiento, req.usuario.email],
   );
   res.status(201).json(aTarea(r.rows[0]));
 });
@@ -680,7 +682,7 @@ const responder = (res, r) =>
     : res.status(404).json({ error: "La tarea no existe." });
 
 // Cambia la prioridad manual o el estado de una tarea.
-app.patch("/api/tareas/:id", async (req, res) => {
+app.patch("/api/tareas/:id", async (req, res, next) => {
   if (req.usuario.rol === "supervisor")
     return res.status(403).json({
       error: "El rol supervisor solo puede registrar nuevas solicitudes.",
@@ -693,14 +695,71 @@ app.patch("/api/tareas/:id", async (req, res) => {
     });
   if (typeof hecha === "boolean" && cambiaPrioridad)
     return res.status(400).json({ error: "Cambio no válido." });
-  if (typeof hecha === "boolean")
-    return responder(
-      res,
-      await pool.query(
-        "UPDATE tareas SET hecha = $2, resuelta = CASE WHEN $2 THEN now() END WHERE id = $1 AND eliminada IS NULL RETURNING *",
+  if (typeof hecha === "boolean") {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const actual = await client.query(
+        `SELECT * FROM tareas
+          WHERE id = $1 AND eliminada IS NULL
+          FOR UPDATE`,
+        [req.params.id],
+      );
+      if (!actual.rowCount) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "La tarea no existe." });
+      }
+
+      const tarea = actual.rows[0];
+      if (tarea.hecha === hecha) {
+        await client.query("COMMIT");
+        return res.json(aTarea(tarea));
+      }
+
+      const prioridad = hecha ? aTarea({ ...tarea, hecha: false }).n : null;
+      const actualizada = await client.query(
+        `UPDATE tareas
+            SET hecha = $2, resuelta = CASE WHEN $2 THEN now() END
+          WHERE id = $1
+          RETURNING *`,
         [req.params.id, hecha],
-      ),
-    );
+      );
+      let correoEnCola = false;
+      if (
+        hecha &&
+        prioridadNotificable(prioridad) &&
+        emailValido(tarea.solicitante_email)
+      ) {
+        const notificacion = await client.query(
+          `INSERT INTO email_notificaciones
+             (tarea_id, destinatario, tarea_texto, prioridad, completada_en)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (tarea_id) DO NOTHING
+           RETURNING id`,
+          [
+            tarea.id,
+            tarea.solicitante_email,
+            tarea.texto,
+            prioridad,
+            actualizada.rows[0].resuelta,
+          ],
+        );
+        correoEnCola = notificacion.rowCount > 0;
+      }
+
+      await client.query("COMMIT");
+      return res.json({
+        ...aTarea(actualizada.rows[0]),
+        ...(correoEnCola ? { correoEnCola: true } : {}),
+      });
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => {});
+      next(e);
+    } finally {
+      client.release();
+    }
+    return;
+  }
   if (
     !cambiaPrioridad ||
     !NIVELES.includes(n) ||

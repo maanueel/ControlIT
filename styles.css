@@ -845,6 +845,8 @@ li p {
 }
 .forma-purgado input {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 42px;
   padding: 9px 11px;
   border: 1px solid var(--linea);

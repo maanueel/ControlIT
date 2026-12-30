@@ -39,11 +39,16 @@ function fechaLimitePurgadoValida(antesDe, ahora = Date.now()) {
   );
 }
 
+function prioridadNotificable(prioridad) {
+  return prioridad === "rojo" || prioridad === "amarillo";
+}
+
 module.exports = {
   ROLES,
   ampliacionValida,
   fechaLimitePurgadoValida,
   motivoAmpliacionValido,
   puedeGestionarTareas,
+  prioridadNotificable,
   vencimientoSupervisorValido,
 };

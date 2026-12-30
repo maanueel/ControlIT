@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS tareas (
 );
 
 ALTER TABLE tareas ADD COLUMN IF NOT EXISTS vence_en timestamptz;
+ALTER TABLE tareas ADD COLUMN IF NOT EXISTS solicitante_email text;
 
 CREATE TABLE IF NOT EXISTS telegram_alertas (
   tarea_id  bigint NOT NULL REFERENCES tareas (id) ON DELETE CASCADE,
@@ -19,6 +20,25 @@ CREATE TABLE IF NOT EXISTS telegram_alertas (
   enviada_en timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tarea_id, tipo)
 );
+
+-- No hay FK a tareas para conservar los correos pendientes tras una purga.
+CREATE TABLE IF NOT EXISTS email_notificaciones (
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  tarea_id      bigint NOT NULL UNIQUE,
+  destinatario  text NOT NULL,
+  tarea_texto   varchar(400) NOT NULL,
+  prioridad     text NOT NULL CHECK (prioridad IN ('rojo', 'amarillo')),
+  completada_en timestamptz NOT NULL,
+  estado        text NOT NULL DEFAULT 'pendiente'
+                CHECK (estado IN ('pendiente', 'enviada')),
+  intentos      integer NOT NULL DEFAULT 0 CHECK (intentos >= 0),
+  ultimo_error  text,
+  creada        timestamptz NOT NULL DEFAULT now(),
+  enviada_en    timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS email_notificaciones_pendientes_idx
+  ON email_notificaciones (creada, id) WHERE estado = 'pendiente';
 
 CREATE INDEX IF NOT EXISTS tareas_creada_idx
   ON tareas (creada) WHERE eliminada IS NULL;

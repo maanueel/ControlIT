@@ -43,10 +43,15 @@ La página no funciona abriendo `index.html` directamente: necesita el servidor.
   minutos las tareas pendientes y avisa una sola vez cuando faltan tres horas
   o menos para su vencimiento. Las tareas resueltas o eliminadas no generan
   avisos.
+- Al completar una tarea crítica o prioritaria, se encola un correo para la
+  dirección de la cuenta que registró la solicitud. Una función intenta enviar
+  los avisos pendientes cada cinco minutos y conserva los fallidos para reintento.
+  Las tareas anteriores a esta actualización no incluyen el correo del solicitante.
 - «Eliminar» solo marca la columna `eliminada`. La purga del administrador
   borra permanentemente tareas completadas o ya eliminadas creadas antes del
   corte indicado; también elimina sus alertas de Telegram e historial de
-  ampliaciones. No se incluyen tareas pendientes y la purga no se puede deshacer.
+  ampliaciones. Los correos pendientes se conservan. No se incluyen tareas
+  pendientes y la purga no se puede deshacer.
 - Las cuentas requieren contraseña de al menos 12 caracteres. Las tareas son
   compartidas entre cuentas.
 - «Confiar en este dispositivo» conserva la sesión hasta 30 días con una cookie
@@ -61,12 +66,18 @@ no es accesible desde Netlify.
 1. Ejecuta `neon init` para enlazar el proyecto y obtener `DATABASE_URL` y
    `DATABASE_URL_UNPOOLED` en `.env`.
 2. Ejecuta `npm run db:init`; usa la URL sin pool para preparar las tablas.
-   La actualización convierte las cuentas con rol `usuario` a `tecnico` y crea
-   el historial de ampliaciones de vencimiento; aplícala antes de desplegar.
+   La actualización convierte las cuentas con rol `usuario` a `tecnico`, crea
+   el historial de ampliaciones, guarda el correo del solicitante y prepara la
+   cola de avisos; aplícala antes de desplegar.
 3. En Netlify configura `DATABASE_URL` con la URL pooled de Neon y un
    `SETUP_TOKEN` privado. Para los avisos, agrega `TELEGRAM_BOT_TOKEN` y
-   `TELEGRAM_CHAT_ID` con alcance **Functions** en Production. No subas esos
-   valores a Git; después de cambiarlos, vuelve a desplegar.
+   `TELEGRAM_CHAT_ID` con alcance **Functions** en Production. Para los correos,
+   configura `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` y `SMTP_PASS`; usa
+   `SMTP_SECURE=true` para TLS implícito (normalmente puerto 465) o `false` para
+   STARTTLS (normalmente puerto 587). `SMTP_FROM` es opcional y, si se omite,
+   usa `SMTP_USER`. POP no es necesario para enviar. Guarda los secretos con
+   alcance **Functions** y no los subas a Git; después de cambiarlos, vuelve a
+   desplegar.
 4. Conecta en Netlify el repositorio de GitHub. `netlify.toml` define
    `npm run build`, la carpeta `public` y la función de API.
 5. Abre la URL de Netlify y crea la primera cuenta administradora con

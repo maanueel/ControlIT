@@ -6,6 +6,7 @@ const {
   fechaLimitePurgadoValida,
   motivoAmpliacionValido,
   puedeGestionarTareas,
+  prioridadNotificable,
   vencimientoSupervisorValido,
 } = require("../task-rules");
 
@@ -83,4 +84,10 @@ test("el corte de purga acepta fechas válidas pasadas, no futuras", () => {
     false,
   );
   assert.equal(fechaLimitePurgadoValida("invalid", AHORA), false);
+});
+
+test("solo tareas críticas o prioritarias notifican al completar", () => {
+  assert.equal(prioridadNotificable("rojo"), true);
+  assert.equal(prioridadNotificable("amarillo"), true);
+  assert.equal(prioridadNotificable("verde"), false);
 });

@@ -324,8 +324,9 @@ async function cargar(reportarError = true) {
 }
 // Ejecuta un cambio en el servidor y vuelve a leer la lista.
 async function cambiar(ruta, metodo, datos) {
+  let resultado;
   try {
-    await api(ruta, metodo, datos);
+    resultado = await api(ruta, metodo, datos);
   } catch (e) {
     await cargar(false);
     $("aviso").textContent = "No se guardó el cambio. Vuelva a intentarlo.";
@@ -333,6 +334,9 @@ async function cambiar(ruta, metodo, datos) {
     return false;
   }
   await cargar();
+  if (resultado?.correoEnCola)
+    $("aviso").textContent =
+      "Tarea resuelta. El correo al solicitante quedó en cola.";
   return true;
 }
 function el(tag, cls, txt) {

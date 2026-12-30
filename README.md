@@ -14,8 +14,9 @@ Requiere Node.js 22 o superior y una base de datos PostgreSQL ya creada.
    Después, el administrador puede abrir «Usuarios» para consultar, crear,
    editar y eliminar cuentas y cambiar sus roles. El sistema protege la cuenta
    de la sesión actual y evita quitar o eliminar al último administrador.
-   El rol «Supervisor» puede administrar tareas y sus vencimientos, pero no
-   puede cambiar manualmente su prioridad.
+   El rol «Supervisor» puede crear y administrar tareas, pero los controles
+   para cambiar prioridad manualmente quedan deshabilitados y no puede
+   exportar registros a Excel. El vencimiento se define al crear la tarea.
 
 La página no funciona abriendo `index.html` directamente: necesita el servidor.
 

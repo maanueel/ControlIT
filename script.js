@@ -535,27 +535,34 @@ function pintar(vista) {
     const vencimiento = etiquetaVencimiento(t);
     if (vencimiento) li.append(vencimiento);
     const a = el("div", "acciones");
-    if (sesionActual.rol !== "supervisor") {
-      const g = el("div", "puntos");
-      g.setAttribute("aria-label", "Cambiar prioridad");
-      g.setAttribute("role", "group");
-      for (const n in NOMBRE) {
-        const b = boton(
-          ETIQUETA_PRIORIDAD[n],
-          () => {
-            if (t.n !== n)
-              cambiar("/" + t.id, "PATCH", {
-                n,
-                motivo: "Prioridad asignada manualmente.",
-              });
-          },
-          "",
-        );
-        b.setAttribute("aria-pressed", t.n === n);
-        g.append(b);
-      }
-      a.append(g);
+    const esSupervisor = sesionActual.rol === "supervisor";
+    const g = el("div", "puntos");
+    g.setAttribute(
+      "aria-label",
+      esSupervisor
+        ? "Prioridad manual deshabilitada para supervisores"
+        : "Cambiar prioridad",
+    );
+    g.setAttribute("role", "group");
+    for (const n in NOMBRE) {
+      const b = boton(
+        ETIQUETA_PRIORIDAD[n],
+        () => {
+          if (esSupervisor || t.n === n) return;
+          cambiar("/" + t.id, "PATCH", {
+            n,
+            motivo: "Prioridad asignada manualmente.",
+          });
+        },
+        "",
+      );
+      b.disabled = esSupervisor;
+      if (esSupervisor)
+        b.title = "Los supervisores no pueden cambiar manualmente la prioridad.";
+      b.setAttribute("aria-pressed", t.n === n);
+      g.append(b);
     }
+    a.append(g);
     a.append(
       boton(t.hecha ? "Reabrir" : "Marcar resuelta", () =>
         cambiar("/" + t.id, "PATCH", { hecha: !t.hecha }),
@@ -728,9 +735,11 @@ function exportar(lista, dia) {
   }
 }
 $("exportar").onclick = async () => {
+  if (sesionActual?.rol === "supervisor") return;
   if (await cargar()) exportar(tareas, Date.now());
 };
 $("anterior").onclick = async () => {
+  if (sesionActual?.rol === "supervisor") return;
   try {
     const a = (await api("/anterior")).map(reclasificar);
     exportar(a, a[0] ? a[0].creada : Date.now());
@@ -908,6 +917,7 @@ async function mostrarAplicacion(usuario) {
   sesionActual = usuario;
   reloj();
   $("usuarioActual").textContent = usuario.email;
+  $("exportaciones").hidden = usuario.rol === "supervisor";
   $("tabInicio").hidden = usuario.rol !== "admin";
   $("tabUsuarios").hidden = usuario.rol !== "admin";
   $("usuariosAviso").textContent = "";

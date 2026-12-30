@@ -31,6 +31,10 @@ La página no funciona abriendo `index.html` directamente: necesita el servidor.
   durante el ciclo actual.
 - Al registrar una tarea se puede indicar manualmente una fecha y hora de
   vencimiento. El vencimiento se muestra en el registro y en la exportación.
+- Si Telegram está configurado, una función programada revisa cada cinco
+  minutos las tareas pendientes y avisa una sola vez cuando faltan tres horas
+  o menos para su vencimiento. Las tareas resueltas o eliminadas no generan
+  avisos.
 - No se borra nada de la base: los ciclos anteriores quedan guardados y
   «Eliminar» solo marca la columna `eliminada`.
 - Las cuentas requieren contraseña de al menos 12 caracteres. Las tareas son
@@ -48,7 +52,9 @@ no es accesible desde Netlify.
    `DATABASE_URL_UNPOOLED` en `.env`.
 2. Ejecuta `npm run db:init`; usa la URL sin pool para preparar las tablas.
 3. En Netlify configura `DATABASE_URL` con la URL pooled de Neon y un
-   `SETUP_TOKEN` privado. No subas esos valores a Git.
+   `SETUP_TOKEN` privado. Para los avisos, agrega `TELEGRAM_BOT_TOKEN` y
+   `TELEGRAM_CHAT_ID` con alcance **Functions** en Production. No subas esos
+   valores a Git; después de cambiarlos, vuelve a desplegar.
 4. Conecta en Netlify el repositorio de GitHub. `netlify.toml` define
    `npm run build`, la carpeta `public` y la función de API.
 5. Abre la URL de Netlify y crea la primera cuenta administradora con

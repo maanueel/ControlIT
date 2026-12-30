@@ -13,6 +13,13 @@ CREATE TABLE IF NOT EXISTS tareas (
 
 ALTER TABLE tareas ADD COLUMN IF NOT EXISTS vence_en timestamptz;
 
+CREATE TABLE IF NOT EXISTS telegram_alertas (
+  tarea_id  bigint NOT NULL REFERENCES tareas (id) ON DELETE CASCADE,
+  tipo      text NOT NULL CHECK (tipo IN ('vence_3h')),
+  enviada_en timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tarea_id, tipo)
+);
+
 CREATE INDEX IF NOT EXISTS tareas_creada_idx
   ON tareas (creada) WHERE eliminada IS NULL;
 

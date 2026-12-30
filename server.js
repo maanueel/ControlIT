@@ -12,6 +12,7 @@ const { Pool } = require("pg");
 const {
   ROLES,
   ampliacionValida,
+  fechaLimitePurgadoValida,
   motivoAmpliacionValido,
   puedeGestionarTareas,
   vencimientoSupervisorValido,
@@ -570,6 +571,51 @@ const textoValido = (x, max) =>
 const fechaHoraValida = (valor) =>
   valor === null ||
   (typeof valor === "string" && Number.isFinite(Date.parse(valor)));
+
+app.get(
+  "/api/auth/admin/tareas-purgables",
+  autenticar,
+  soloAdmin,
+  async (req, res) => {
+    const { antesDe } = req.query;
+    if (!fechaLimitePurgadoValida(antesDe))
+      return res.status(400).json({
+        error: "Indica una fecha y hora válida que no esté en el futuro.",
+      });
+    const resultado = await pool.query(
+      `SELECT count(*)::int AS total
+         FROM tareas
+        WHERE creada < $1
+          AND (hecha = true OR eliminada IS NOT NULL)`,
+      [new Date(antesDe)],
+    );
+    res.json({
+      antesDe: new Date(antesDe).toISOString(),
+      total: resultado.rows[0].total,
+    });
+  },
+);
+
+app.delete(
+  "/api/auth/admin/tareas-purgables",
+  autenticar,
+  soloAdmin,
+  async (req, res) => {
+    const { antesDe } = req.body ?? {};
+    if (!fechaLimitePurgadoValida(antesDe))
+      return res.status(400).json({
+        error: "Indica una fecha y hora válida que no esté en el futuro.",
+      });
+    const resultado = await pool.query(
+      `DELETE FROM tareas
+        WHERE creada < $1
+          AND (hecha = true OR eliminada IS NOT NULL)
+        RETURNING id`,
+      [new Date(antesDe)],
+    );
+    res.json({ eliminadas: resultado.rowCount });
+  },
+);
 
 app.use("/api/tareas", autenticar);
 

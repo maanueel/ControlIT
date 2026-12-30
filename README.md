@@ -19,6 +19,8 @@ Requiere Node.js 22 o superior y una base de datos PostgreSQL ya creada.
    del antiguo rol Usuario. Supervisor puede consultar tareas y registrar
    solicitudes con vencimiento, pero no puede cambiar prioridad, ampliar
    vencimientos, resolver, eliminar ni exportar tareas.
+   En el dashboard, el administrador puede purgar tareas completadas o ya
+   eliminadas anteriores a una fecha y hora; las pendientes se conservan.
 
 La página no funciona abriendo `index.html` directamente: necesita el servidor.
 
@@ -41,8 +43,10 @@ La página no funciona abriendo `index.html` directamente: necesita el servidor.
   minutos las tareas pendientes y avisa una sola vez cuando faltan tres horas
   o menos para su vencimiento. Las tareas resueltas o eliminadas no generan
   avisos.
-- No se borra nada de la base: los ciclos anteriores quedan guardados y
-  «Eliminar» solo marca la columna `eliminada`.
+- «Eliminar» solo marca la columna `eliminada`. La purga del administrador
+  borra permanentemente tareas completadas o ya eliminadas creadas antes del
+  corte indicado; también elimina sus alertas de Telegram e historial de
+  ampliaciones. No se incluyen tareas pendientes y la purga no se puede deshacer.
 - Las cuentas requieren contraseña de al menos 12 caracteres. Las tareas son
   compartidas entre cuentas.
 - «Confiar en este dispositivo» conserva la sesión hasta 30 días con una cookie

@@ -3,6 +3,7 @@ const test = require("node:test");
 const {
   ROLES,
   ampliacionValida,
+  fechaLimitePurgadoValida,
   motivoAmpliacionValido,
   puedeGestionarTareas,
   vencimientoSupervisorValido,
@@ -70,4 +71,16 @@ test("la ampliación requiere fecha futura posterior a la anterior", () => {
     ),
     false,
   );
+});
+
+test("el corte de purga acepta fechas válidas pasadas, no futuras", () => {
+  assert.equal(
+    fechaLimitePurgadoValida("2026-12-30T17:00:00.000Z", AHORA),
+    true,
+  );
+  assert.equal(
+    fechaLimitePurgadoValida("2026-12-30T19:00:00.000Z", AHORA),
+    false,
+  );
+  assert.equal(fechaLimitePurgadoValida("invalid", AHORA), false);
 });

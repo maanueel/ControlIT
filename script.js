@@ -1067,6 +1067,61 @@ $("formaAmpliacion").onsubmit = async (e) => {
     tareaAmpliando = null;
   }
 };
+$("formaPurgado").onsubmit = async (e) => {
+  e.preventDefault();
+  const fechaLimite = new Date($("purgarAntesDe").value);
+  if (
+    !Number.isFinite(fechaLimite.getTime()) ||
+    fechaLimite.getTime() > Date.now()
+  ) {
+    $("avisoPurgado").textContent =
+      "Selecciona una fecha y hora válida que no esté en el futuro.";
+    return;
+  }
+
+  const antesDe = fechaLimite.toISOString();
+  const botonPurgado = $("formaPurgado").querySelector("button[type=submit]");
+  botonPurgado.disabled = true;
+  $("avisoPurgado").textContent = "Revisando registros elegibles...";
+  try {
+    const consulta = await authRequest(
+      "/admin/tareas-purgables?antesDe=" + encodeURIComponent(antesDe),
+    );
+    if (!consulta.total) {
+      $("avisoPurgado").textContent =
+        "No hay tareas completadas o eliminadas anteriores a esa fecha.";
+      return;
+    }
+
+    const cantidad = new Intl.NumberFormat("es-GT").format(consulta.total);
+    if (
+      !window.confirm(
+        `Se eliminarán permanentemente ${cantidad} tareas completadas o ya eliminadas, creadas antes de ${fecha(
+          Date.parse(consulta.antesDe),
+        )}.\n\nLas tareas pendientes se conservarán. También se eliminarán sus alertas de Telegram e historial de ampliaciones. Esta acción no se puede deshacer. ¿Continuar?`,
+      )
+    ) {
+      $("avisoPurgado").textContent = "No se eliminó ningún registro.";
+      return;
+    }
+
+    const resultado = await authRequest(
+      "/admin/tareas-purgables",
+      "DELETE",
+      { antesDe },
+    );
+    $("avisoPurgado").textContent =
+      "Se eliminaron permanentemente " +
+      new Intl.NumberFormat("es-GT").format(resultado.eliminadas) +
+      " tareas.";
+    await cargar(false);
+  } catch (error) {
+    $("avisoPurgado").textContent = error.message;
+    notificarError(error.message);
+  } finally {
+    botonPurgado.disabled = false;
+  }
+};
 
 $("setupForm").onsubmit = async (e) => {
   e.preventDefault();

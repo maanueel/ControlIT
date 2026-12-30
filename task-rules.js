@@ -31,9 +31,18 @@ function motivoAmpliacionValido(motivo) {
   );
 }
 
+function fechaLimitePurgadoValida(antesDe, ahora = Date.now()) {
+  return (
+    typeof antesDe === "string" &&
+    Number.isFinite(Date.parse(antesDe)) &&
+    Date.parse(antesDe) <= ahora
+  );
+}
+
 module.exports = {
   ROLES,
   ampliacionValida,
+  fechaLimitePurgadoValida,
   motivoAmpliacionValido,
   puedeGestionarTareas,
   vencimientoSupervisorValido,

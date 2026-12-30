@@ -84,6 +84,19 @@
     <p class="panel-nota">Completadas durante el ciclo actual</p>
     <ol class="registro" id="registroCompletadas"></ol>
   </article>
+  <article class="panel">
+    <h2>Limpieza del historial</h2>
+    <p class="panel-nota">
+      Elimina permanentemente tareas completadas o ya eliminadas que se
+      registraron antes de la fecha elegida. Las tareas pendientes se conservan.
+    </p>
+    <form id="formaPurgado" class="forma-purgado">
+      <label for="purgarAntesDe">Fecha y hora límite</label>
+      <input id="purgarAntesDe" type="datetime-local" required>
+      <button class="boton-peligro" type="submit">Revisar y eliminar</button>
+      <p id="avisoPurgado" class="aviso" aria-live="polite"></p>
+    </form>
+  </article>
 </section>
 <section class="vista-tareas" id="vistaTareas" aria-label="Prioridades">
 <aside class="poste">

@@ -16,6 +16,7 @@ const {
   motivoAmpliacionValido,
   puedeGestionarTareas,
   prioridadNotificable,
+  transicionTareaValida,
   vencimientoSupervisorValido,
 } = require("./task-rules");
 
@@ -550,6 +551,8 @@ const aTarea = (f) => {
     n,
     motivo,
     hecha: f.hecha,
+    estado: f.estado,
+    creadoPor: f.solicitante_email || null,
     creada: new Date(f.creada).getTime(),
     ocurrio: new Date(f.ocurrio).getTime(),
     vencimiento: f.vence_en ? new Date(f.vence_en).getTime() : null,
@@ -681,7 +684,7 @@ const responder = (res, r) =>
     ? res.json(aTarea(r.rows[0]))
     : res.status(404).json({ error: "La tarea no existe." });
 
-// Cambia la prioridad manual o el estado de una tarea.
+// Cambia la prioridad manual o resuelve/reabre una tarea.
 app.patch("/api/tareas/:id", async (req, res, next) => {
   if (req.usuario.rol === "supervisor")
     return res.status(403).json({
@@ -719,7 +722,9 @@ app.patch("/api/tareas/:id", async (req, res, next) => {
       const prioridad = hecha ? aTarea({ ...tarea, hecha: false }).n : null;
       const actualizada = await client.query(
         `UPDATE tareas
-            SET hecha = $2, resuelta = CASE WHEN $2 THEN now() END
+            SET hecha = $2,
+                estado = CASE WHEN $2 THEN 'completada' ELSE 'pendiente' END,
+                resuelta = CASE WHEN $2 THEN now() END
           WHERE id = $1
           RETURNING *`,
         [req.params.id, hecha],
@@ -774,6 +779,67 @@ app.patch("/api/tareas/:id", async (req, res, next) => {
     ),
   );
 });
+
+app.patch(
+  "/api/tareas/:id/estado",
+  soloAdminOTecnico,
+  async (req, res, next) => {
+    const { estado } = req.body ?? {};
+    if (!["en_proceso", "pausada"].includes(estado))
+      return res.status(400).json({ error: "Estado de tarea no válido." });
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const actual = await client.query(
+        `SELECT * FROM tareas
+          WHERE id = $1 AND eliminada IS NULL
+          FOR UPDATE`,
+        [req.params.id],
+      );
+      if (!actual.rowCount) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "La tarea no existe." });
+      }
+
+      const tarea = actual.rows[0];
+      if (tarea.hecha) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({
+          error: "No se puede cambiar el estado de una tarea completada.",
+        });
+      }
+      if (tarea.estado === estado) {
+        await client.query("COMMIT");
+        return res.json(aTarea(tarea));
+      }
+      if (!transicionTareaValida(tarea.estado, estado)) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({
+          error:
+            estado === "pausada"
+              ? "Solo se puede pausar una tarea en proceso."
+              : "La tarea no se puede poner en proceso desde su estado actual.",
+        });
+      }
+
+      const actualizada = await client.query(
+        `UPDATE tareas
+            SET estado = $2
+          WHERE id = $1
+          RETURNING *`,
+        [req.params.id, estado],
+      );
+      await client.query("COMMIT");
+      return res.json(aTarea(actualizada.rows[0]));
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => {});
+      next(e);
+    } finally {
+      client.release();
+    }
+  },
+);
 
 app.post(
   "/api/tareas/:id/ampliar",

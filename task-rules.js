@@ -43,6 +43,15 @@ function prioridadNotificable(prioridad) {
   return prioridad === "rojo" || prioridad === "amarillo";
 }
 
+function transicionTareaValida(actual, siguiente) {
+  return (
+    (siguiente === "en_proceso" &&
+      (actual === "pendiente" || actual === "pausada")) ||
+    (siguiente === "pausada" &&
+      (actual === "pendiente" || actual === "en_proceso"))
+  );
+}
+
 module.exports = {
   ROLES,
   ampliacionValida,
@@ -50,5 +59,6 @@ module.exports = {
   motivoAmpliacionValido,
   puedeGestionarTareas,
   prioridadNotificable,
+  transicionTareaValida,
   vencimientoSupervisorValido,
 };

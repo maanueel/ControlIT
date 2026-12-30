@@ -440,6 +440,20 @@ function etiquetaVencimiento(t) {
       (vencida ? " · vencida" : cercana ? " · próxima" : ""),
   );
 }
+function etiquetaCreador(t) {
+  return el(
+    "p",
+    "motivo",
+    "Creada por: " + (t.creadoPor || "no disponible (tarea anterior)"),
+  );
+}
+function etiquetaEstado(t) {
+  if (t.estado === "en_proceso")
+    return el("span", "estado-etiqueta en-proceso", "En proceso");
+  if (t.estado === "pausada")
+    return el("span", "estado-etiqueta pausada", "Pausada");
+  return null;
+}
 function etiquetaAmpliacion(t) {
   if (!t.ultimaAmpliacion) return null;
   return el(
@@ -464,7 +478,10 @@ function pintarInicio() {
     detalle.append(
       el("p", "tarea", t.texto),
       el("p", "motivo", NOMBRE[t.n] + " · " + fecha(t.ocurrio || t.creada)),
+      etiquetaCreador(t),
     );
+    const estado = etiquetaEstado(t);
+    if (estado) detalle.append(estado);
     const vencimiento = etiquetaVencimiento(t);
     if (vencimiento) detalle.append(vencimiento);
     const ampliacion = etiquetaAmpliacion(t);
@@ -492,6 +509,7 @@ function pintarInicio() {
         "motivo",
         NOMBRE[t.n] + " · Completada: " + fecha(t.resuelta),
       ),
+      etiquetaCreador(t),
     );
     const vencimiento = etiquetaVencimiento(t);
     if (vencimiento) detalle.append(vencimiento);
@@ -548,7 +566,10 @@ function pintar(vista) {
         "motivo",
         (t.hecha ? "Resuelta. " : NOMBRE[t.n] + ". ") + t.motivo,
       ),
+      etiquetaCreador(t),
     );
+    const estado = etiquetaEstado(t);
+    if (estado) li.append(estado);
     const vencimiento = etiquetaVencimiento(t);
     if (vencimiento) li.append(vencimiento);
     const ampliacion = etiquetaAmpliacion(t);
@@ -575,6 +596,25 @@ function pintar(vista) {
       }
       a.append(
         g,
+        boton(
+          t.estado === "en_proceso" ? "Pausar" : "Trabajar",
+          async () => {
+            if (t.estado !== "en_proceso") {
+              await cambiar("/" + t.id + "/estado", "PATCH", {
+                estado: "en_proceso",
+              });
+              return;
+            }
+            if (
+              !(await cambiar("/" + t.id + "/estado", "PATCH", {
+                estado: "pausada",
+              }))
+            )
+              return;
+            if (window.confirm("Tarea pausada. ¿Deseas ampliar su vencimiento?"))
+              abrirDialogoAmpliacion({ ...t, estado: "pausada" });
+          },
+        ),
         boton("Ampliar vencimiento", () => abrirDialogoAmpliacion(t)),
         boton(t.hecha ? "Reabrir" : "Marcar resuelta", () =>
           cambiar("/" + t.id, "PATCH", { hecha: !t.hecha }),
@@ -702,6 +742,7 @@ function libro(lista) {
   const filas = [
     [
       "Tarea",
+      "Creada por",
       "Prioridad",
       "Estado",
       "Fecha y hora en que ocurrió",
@@ -712,8 +753,15 @@ function libro(lista) {
     ],
     ...lista.map((t) => [
       t.texto,
+      t.creadoPor || "",
       NOMBRE[t.n],
-      t.hecha ? "Solucionada" : "Pendiente",
+      t.hecha
+        ? "Completada"
+        : t.estado === "en_proceso"
+          ? "En proceso"
+          : t.estado === "pausada"
+            ? "Pausada"
+            : "Pendiente",
       serie(t.ocurrio || t.creada),
       t.hecha ? serie(t.resuelta) : "",
       serie(t.vencimiento),
@@ -724,7 +772,7 @@ function libro(lista) {
     ]),
   ];
   const h = XLSX.utils.aoa_to_sheet(filas);
-  h["!cols"] = [60, 22, 13, 28, 26, 28, 70, 80].map((wch) => ({ wch }));
+  h["!cols"] = [60, 32, 22, 16, 28, 26, 28, 70, 80].map((wch) => ({ wch }));
   h["!autofilter"] = { ref: h["!ref"] };
   const l = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(l, h, "Registro");
@@ -1058,8 +1106,9 @@ $("formaAmpliacion").onsubmit = async (e) => {
       "El nuevo vencimiento debe ser futuro y posterior al vencimiento actual.";
     return;
   }
+  const tarea = tareaAmpliando;
   const guardada = await cambiar(
-    "/" + tareaAmpliando.id + "/ampliar",
+    "/" + tarea.id + "/ampliar",
     "POST",
     {
       vencimiento: new Date(nuevoVencimiento).toISOString(),
@@ -1069,6 +1118,20 @@ $("formaAmpliacion").onsubmit = async (e) => {
   if (guardada) {
     $("dialogoAmpliacion").close();
     tareaAmpliando = null;
+    const yaPausada = tarea.estado === "pausada";
+    const pausar = window.confirm(
+      yaPausada
+        ? "La tarea está pausada. ¿Deseas mantenerla pausada? Si eliges No, se reanudará en proceso."
+        : "Vencimiento ampliado. ¿Deseas pausar la tarea?",
+    );
+    if (yaPausada && !pausar)
+      await cambiar("/" + tarea.id + "/estado", "PATCH", {
+        estado: "en_proceso",
+      });
+    else if (!yaPausada && pausar)
+      await cambiar("/" + tarea.id + "/estado", "PATCH", {
+        estado: "pausada",
+      });
   }
 };
 $("formaPurgado").onsubmit = async (e) => {

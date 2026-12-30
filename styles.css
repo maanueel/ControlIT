@@ -302,6 +302,24 @@ li p {
   font-size: 14px;
   color: var(--suave);
 }
+.estado-etiqueta {
+  display: inline-flex;
+  width: fit-content;
+  border: 1px solid var(--linea);
+  border-radius: 999px;
+  padding: 2px 9px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.estado-etiqueta.en-proceso {
+  color: var(--verde);
+  border-color: color-mix(in srgb, var(--verde) 50%, var(--linea));
+}
+.estado-etiqueta.pausada {
+  color: var(--amarillo);
+  border-color: color-mix(in srgb, var(--amarillo) 50%, var(--linea));
+}
 .campo-vencimiento {
   display: grid;
   gap: 6px;

@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS tareas (
   n         text NOT NULL CHECK (n IN ('rojo', 'amarillo', 'verde')),
   motivo    text NOT NULL,
   hecha     boolean NOT NULL DEFAULT false,
+  estado    text NOT NULL DEFAULT 'pendiente',
   creada    timestamptz NOT NULL DEFAULT now(),
   ocurrio   timestamptz NOT NULL DEFAULT now(),
   vence_en  timestamptz,
@@ -13,6 +14,22 @@ CREATE TABLE IF NOT EXISTS tareas (
 
 ALTER TABLE tareas ADD COLUMN IF NOT EXISTS vence_en timestamptz;
 ALTER TABLE tareas ADD COLUMN IF NOT EXISTS solicitante_email text;
+ALTER TABLE tareas ADD COLUMN IF NOT EXISTS estado text NOT NULL DEFAULT 'pendiente';
+
+UPDATE tareas
+   SET estado = CASE
+     WHEN hecha THEN 'completada'
+     WHEN estado IN ('pendiente', 'en_proceso', 'pausada') THEN estado
+     ELSE 'pendiente'
+   END;
+
+ALTER TABLE tareas DROP CONSTRAINT IF EXISTS tareas_estado_coherente_check;
+ALTER TABLE tareas
+  ADD CONSTRAINT tareas_estado_coherente_check
+  CHECK (
+    (hecha AND estado = 'completada')
+    OR (NOT hecha AND estado IN ('pendiente', 'en_proceso', 'pausada'))
+  );
 
 CREATE TABLE IF NOT EXISTS telegram_alertas (
   tarea_id  bigint NOT NULL REFERENCES tareas (id) ON DELETE CASCADE,

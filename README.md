@@ -35,6 +35,10 @@ La página no funciona abriendo `index.html` directamente: necesita el servidor.
   durante el ciclo actual.
 - Al registrar una tarea se puede indicar manualmente una fecha y hora de
   vencimiento. El vencimiento se muestra en el registro y en la exportación.
+- Cada tarea muestra el correo de la cuenta que la creó. Administradores y
+  técnicos pueden marcarla «En proceso» y pausarla; al pausar, se pregunta si
+  desean ampliar el vencimiento. Al terminar una ampliación, se pregunta si
+  desean pausar. Si la tarea ya estaba pausada, responder «No» la reanuda.
 - El supervisor debe indicar un vencimiento futuro al registrar una solicitud.
   Administradores y técnicos pueden ampliar el vencimiento de una tarea
   pendiente indicando una nueva fecha posterior y una explicación obligatoria.

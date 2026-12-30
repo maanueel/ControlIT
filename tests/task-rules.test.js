@@ -7,6 +7,7 @@ const {
   motivoAmpliacionValido,
   puedeGestionarTareas,
   prioridadNotificable,
+  transicionTareaValida,
   vencimientoSupervisorValido,
 } = require("../task-rules");
 
@@ -90,4 +91,13 @@ test("solo tareas críticas o prioritarias notifican al completar", () => {
   assert.equal(prioridadNotificable("rojo"), true);
   assert.equal(prioridadNotificable("amarillo"), true);
   assert.equal(prioridadNotificable("verde"), false);
+});
+
+test("las tareas pueden iniciarse, pausarse y reanudarse", () => {
+  assert.equal(transicionTareaValida("pendiente", "en_proceso"), true);
+  assert.equal(transicionTareaValida("en_proceso", "pausada"), true);
+  assert.equal(transicionTareaValida("pausada", "en_proceso"), true);
+  assert.equal(transicionTareaValida("pendiente", "pausada"), true);
+  assert.equal(transicionTareaValida("completada", "en_proceso"), false);
+  assert.equal(transicionTareaValida("pausada", "pausada"), false);
 });
